@@ -9,8 +9,10 @@ You do not need to be a programmer. You need a computer, an AI coding assistant 
 > **Not investment advice.** This is research software. Every verdict, mix and figure it shows is
 > input for your own decision. Check every tax figure with a tax adviser.
 
-> **What has been tested:** macOS with Claude Code. Windows, Linux, **Codex** and **Grok Build**
-> should work (the files follow their formats) but are **untested**. Tell us what you find.
+> **What has been tested:** macOS with Claude Code, and macOS with **Codex** (the data tool, the
+> skills and an analyst as a subagent; a whole run on Codex is not tested yet). Windows, Linux and
+> **Grok Build** should work (the files follow their formats) but are **untested**. Tell us what
+> you find.
 
 ## What you get
 
@@ -26,8 +28,8 @@ the AI; and every suggestion is judged against *your* profile and strategy, whic
 
 ## Set up, step by step (about 20 minutes)
 
-**1. Install an AI coding assistant.** Claude Code is the tested one:
-https://claude.com/claude-code. (Codex or Grok Build: untested.)
+**1. Install an AI coding assistant.** Claude Code is the most tested:
+https://claude.com/claude-code. Codex works too (see step 4). Grok Build is untested.
 
 **2. Download Vibe Portfolio Builder.** Open the project's **Releases** page on GitHub and download
 the zip for your computer:
@@ -47,6 +49,10 @@ xattr -dr com.apple.quarantine ~/Documents/VibePortfolio
 **3. Get two free keys.**
 - **Eulerpool** (financial data): sign up at eulerpool.com and copy your API key.
 - **Tavily** (web search): sign up at tavily.com and copy your API key.
+- **Your contact for the SEC** (optional, not a key): the SEC, which publishes US company filings,
+  asks every program that downloads them for a contact. Put your name and email after
+  `SEC_USER_AGENT=`, for example `SEC_USER_AGENT=Jane Doe jane@example.com`. Left empty, the tool
+  sends a placeholder address.
 
 In the folder, make a copy of the file `.env.example` named `.env` (files starting with a dot are
 hidden: on a Mac press Cmd+Shift+. in Finder to see them), open it in a text editor and paste
@@ -57,6 +63,9 @@ each key after its `=`. Never paste a key into a chat with the AI.
 cd ~/Documents/VibePortfolio
 claude
 ```
+With Codex, start it with `codex --enable multi_agent_v2` instead, and say yes when it asks whether
+you trust the folder: Codex runs the analysts as its own subagents only with both.
+
 Then type: **"Set me up."** The assistant will:
 - ask which **language** you want (it talks to you in it);
 - interview you with **the questionnaire**: your situation, goals, risk, how you want to invest.
