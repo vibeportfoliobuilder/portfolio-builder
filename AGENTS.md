@@ -37,7 +37,8 @@ The whole watchlist goes through each agent in one run; each writes one file to
 mix), in one batch each. /portfolio-run has the steps.
 
 - Analyst subagents (`.claude/agents/`): moat-reviewer, ceo-filter, scenario-analyst,
-  news-macro-analyst, committee-chair, portfolio-strategist, stress-tester. On an assistant without
+  news-macro-analyst, committee-chair, portfolio-strategist, stress-tester. Codex spawns the same
+  agents through `.codex/agents/`, named with underscores (`moat_reviewer`). On an assistant without
   subagents, run each file as its own prompt, in order.
 - Skills (`.agents/skills/`): /portfolio-run, /screen-analyst, /portfolio-builder, /profile,
   /country-research, /broker-connector, /dossier-audit, /pb-repair (when a `./pb` command breaks).
