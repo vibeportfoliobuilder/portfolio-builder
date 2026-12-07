@@ -104,6 +104,8 @@ func fetchURLCmd(e *env) *cobra.Command {
 		Long: `Opens one http(s) URL and prints its readable text (clipped). The URL must already appear in a
 file under data/ (a filing URL in edgar.yaml, a KID URL in broker.yaml, a hit in sources.yaml);
 an invented address is refused. What was read is recorded in sources.yaml (--ticker as for search).
+A filing's index_url in edgar.yaml opens the filing's index, which lists its exhibits (an 8-K's press
+release, a former auditor's letter) and records each, so they can be opened next.
 The text is clipped at 24,000 characters; a longer document ends with the positions of an SEC proxy's
 sections (CD&A, Summary Compensation Table, pay ratio ...), and --find, --offset and --max (up to
 120,000) read further.
@@ -171,6 +173,10 @@ in news.yaml are shown.`,
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := e.newsroom(cmd, args[0])
+			if noBrokerSession(err) {
+				// No live broker feed: the saved row is still read, as its headline and how to cite it.
+				s, err = e.savedNewsroom(args[0])
+			}
 			if err != nil {
 				return err
 			}
@@ -228,6 +234,16 @@ func (e *env) newsroom(cmd *cobra.Command, arg string) (*livetool.Newsroom, erro
 		return nil, fmt.Errorf("no news feed for %s: %w (a broker connector with a news feed is needed)", t.Ticker, livetool.ErrNoFeed)
 	}
 	return s.News, nil
+}
+
+// savedNewsroom is a newsroom with no feed, over the name's saved news.yaml: what pb news read
+// answers from when the live broker feed is out of reach.
+func (e *env) savedNewsroom(arg string) (*livetool.Newsroom, error) {
+	ts, err := e.targets([]string{arg}, false, "")
+	if err != nil {
+		return nil, err
+	}
+	return livetool.NewNewsroom(nil, "", symbolOf(ts[0]), e.ledgerDir(ts[0].Ticker), e.now()), nil
 }
 
 // noBrokerSession says the broker's feed is out of reach: no connector, no session or an expired

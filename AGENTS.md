@@ -48,7 +48,7 @@ mix), in one batch each. /portfolio-run has the steps.
 ```sh
 ./pb --help                       # every command has --help; JSON on stdout, YAML under data/
 ./pb packs [--brief]              ./pb ly screen stocks|funds …   ./pb screen draft|enrich …
-./pb ep fetch|etf|macro|returns|news …                           ./pb edgar <T>     ./pb derive … --md
+./pb ep fetch|etf|macro|returns|news …                           ./pb edgar <T> --md ./pb derive … --md
 ./pb watchlist from-picks <file>  ./pb final from-file <file>   ./pb report build
 ./pb portfolio check <allocation.yaml> --md                       ./pb calltext <T…>
 ./pb get <file>|<T> <file> <field…>   ./pb get --watchlist <file> <field…> [--tickers T,…] --md
@@ -56,8 +56,11 @@ mix), in one batch each. /portfolio-run has the steps.
 ./pb run section <file.md> <T…>|--summary|--heading <prefix>    ./pb news list <T…> --dedupe --md
 ./pb search "<q>" --ticker T      ./pb fetch-url <url>          ./pb news search|read …
 ```
-`--watchlist` reads `data/watchlist.yaml`. **Read only what you need:** a field or a column with
-`./pb get` (`years.-1` is the latest year, `years.-3:` the last three), statements with `./pb facts`,
+`./pb edgar <T>` (US filers, no credential): the latest 10-K, the last three 10-Qs, the latest DEF 14A,
+the last five 8-Ks **plus any red-flag 8-K and any late-filing notice of the last 12 months**; `--md`
+prints a Red flags section first when there is one. `--watchlist` reads `data/watchlist.yaml`.
+**Read only what you need:** a field or a column with `./pb get` (`years.-1` is the latest year,
+`years.-3:` the last three), statements with `./pb facts`,
 one name's section of a run file with `./pb run section`, headlines with `./pb news list`. A whole
 data file read once stays in the context for every later turn. Run a long command once and keep its
 output (`--md`, or a file in the run folder) rather than re-running it to re-read it. Edit files with

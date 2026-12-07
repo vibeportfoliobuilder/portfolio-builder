@@ -1,0 +1,14 @@
+as_of: "2028-11-19"
+source: sec edgar
+cik: 9999901
+name: Testco Filings Inc.
+filings:
+  - form: 8-K
+    filed: "2028-05-20"
+    period: "2028-05-19"
+    items: 4.02,9.01
+    flags:
+      - "4.02"
+    accession: 0009999901-28-000092
+    url: BASE/Archives/edgar/data/9999901/000999990128000092/tstf-8k-20280519.htm
+    index_url: BASE/Archives/edgar/data/9999901/000999990128000092/0009999901-28-000092-index.htm

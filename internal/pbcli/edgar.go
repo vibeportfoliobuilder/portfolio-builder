@@ -127,25 +127,41 @@ func clipText(s string, n int) string {
 
 // EdgarDoc is data/stocks/<T>/edgar.yaml.
 type EdgarDoc struct {
-	AsOf    string        `yaml:"as_of" json:"as_of"`
-	Source  string        `yaml:"source" json:"source"`
-	CIK     int           `yaml:"cik" json:"cik"`
-	Name    string        `yaml:"name" json:"name"`
-	SIC     string        `yaml:"sic,omitempty" json:"sic,omitempty"`
-	FYEnd   string        `yaml:"fiscal_year_end,omitempty" json:"fiscal_year_end,omitempty"`
+	AsOf   string `yaml:"as_of" json:"as_of"`
+	Source string `yaml:"source" json:"source"`
+	CIK    int    `yaml:"cik" json:"cik"`
+	Name   string `yaml:"name" json:"name"`
+	SIC    string `yaml:"sic,omitempty" json:"sic,omitempty"`
+	FYEnd  string `yaml:"fiscal_year_end,omitempty" json:"fiscal_year_end,omitempty"`
+	// Late is set when the next 10-Q or 10-K is past its deadline.
+	Late    *EdgarLate    `yaml:"late,omitempty" json:"late,omitempty"`
 	Filings []EdgarFiling `yaml:"filings" json:"filings"`
 	FFO     []EdgarFFO    `yaml:"ffo,omitempty" json:"ffo,omitempty"`
 	Notes   []string      `yaml:"notes,omitempty" json:"notes,omitempty"`
 }
 
-// EdgarFiling is one filing with its document and index addresses.
+// EdgarLate is a periodic report past its deadline. NTFiled is written whenever the block is:
+// false is a fact (no notice was filed).
+type EdgarLate struct {
+	PeriodEnd   string `yaml:"period_end" json:"period_end"`
+	Due         string `yaml:"due" json:"due"`
+	Form        string `yaml:"form" json:"form"`
+	NTFiled     bool   `yaml:"nt_filed" json:"nt_filed"`
+	NTAccession string `yaml:"nt_accession,omitempty" json:"nt_accession,omitempty"`
+	DueBasis    string `yaml:"due_basis,omitempty" json:"due_basis,omitempty"`
+}
+
+// EdgarFiling is one filing with its document and index addresses. Flags are the red-flag 8-K
+// items it carries, late_filing for an NT form and amendment for an "/A" (edgar.Filing.Flags).
 type EdgarFiling struct {
-	Form   string `yaml:"form" json:"form"`
-	Filed  string `yaml:"filed" json:"filed"`
-	Period string `yaml:"period,omitempty" json:"period,omitempty"`
-	Items  string `yaml:"items,omitempty" json:"items,omitempty"`
-	URL    string `yaml:"url" json:"url"`
-	Index  string `yaml:"index_url,omitempty" json:"index_url,omitempty"`
+	Form      string   `yaml:"form" json:"form"`
+	Filed     string   `yaml:"filed" json:"filed"`
+	Period    string   `yaml:"period,omitempty" json:"period,omitempty"`
+	Items     string   `yaml:"items,omitempty" json:"items,omitempty"`
+	Flags     []string `yaml:"flags,omitempty" json:"flags,omitempty"`
+	Accession string   `yaml:"accession,omitempty" json:"accession,omitempty"`
+	URL       string   `yaml:"url" json:"url"`
+	Index     string   `yaml:"index_url,omitempty" json:"index_url,omitempty"`
 }
 
 // EdgarFFO is one fiscal year's funds from operations, assembled from XBRL tags, in millions of USD.
@@ -154,17 +170,146 @@ type EdgarFFO struct {
 	FFOm      float64 `yaml:"ffo_millions" json:"ffo_millions"`
 }
 
+// redFlagMonths is how far back late-filing notices and red-flag 8-Ks are listed, and
+// noticeCap how many notices: they are rare.
+const (
+	redFlagMonths = 12
+	noticeCap     = 5
+)
+
+// edgarDocFrom lists what pb edgar keeps from a filer's submissions on asOf (everything but FFO).
+func edgarDocFrom(sub edgar.Submissions, asOf time.Time) EdgarDoc {
+	doc := EdgarDoc{AsOf: day(asOf), Source: "sec edgar", CIK: sub.CIK, Name: sub.Name, SIC: sub.SICDesc, FYEnd: sub.FYEnd}
+	seen := map[string]bool{}
+	add := func(fs ...edgar.Filing) {
+		for _, f := range fs {
+			if seen[f.Accession] {
+				continue
+			}
+			seen[f.Accession] = true
+			doc.Filings = append(doc.Filings, EdgarFiling{Form: f.Form, Filed: day(f.Filed), Period: day(f.Period), Items: f.Items,
+				Flags: f.Flags(), Accession: f.Accession, URL: f.DocURL, Index: f.IndexURL})
+		}
+	}
+	latest := func(form string) {
+		if f, ok := sub.Latest(form); ok {
+			add(f)
+		}
+	}
+	from := asOf.AddDate(0, -redFlagMonths, 0)
+	latest(edgar.Form10K)
+	latest(edgar.FormDEF14A)
+	add(sub.Recent(edgar.Form10Q, 3)...)
+	// The last five 8-Ks, and every red-flag 8-K a routine stream pushed out of them.
+	add(edgar.MergeFilings(sub.Recent(edgar.Form8K, 5), sub.RedFlag8Ks(from))...)
+	add(sub.Since(from, noticeCap, edgar.FormNT10K, edgar.FormNT10Q)...)
+	if len(doc.Filings) > 0 {
+		if l, ok := sub.LateReport(asOf); ok {
+			doc.Late = &EdgarLate{PeriodEnd: day(l.PeriodEnd), Due: day(l.Due), Form: l.Form, DueBasis: l.DueBasis}
+			if l.Notice != nil {
+				doc.Late.NTFiled, doc.Late.NTAccession = true, l.Notice.Accession
+			}
+		}
+		return doc
+	}
+	// A foreign private issuer (an ADR) files a 20-F (40-F from Canada) and 6-Ks instead.
+	latest("20-F")
+	latest("40-F")
+	add(sub.Recent("6-K", 5)...)
+	add(sub.Since(from, noticeCap, edgar.FormNT20F)...)
+	if len(doc.Filings) > 0 {
+		doc.Notes = append(doc.Notes, "foreign private issuer: the annual report is the 20-F (or 40-F), interim news the 6-K")
+	}
+	return doc
+}
+
+// edgarMarkdown is pb edgar --md: the Red flags first (only when there are any), then the filings.
+func edgarMarkdown(ticker string, doc EdgarDoc) string {
+	var b strings.Builder
+	var flags []string
+	if l := doc.Late; l != nil {
+		nt := "no NT " + l.Form + " filed"
+		if l.NTFiled {
+			nt = "NT " + l.Form + " filed (" + l.NTAccession + ")"
+		}
+		flags = append(flags, fmt.Sprintf("- LATE: the %s for the period ended %s was due %s and is not filed; %s. Basis: %s.", l.Form, l.PeriodEnd, l.Due, nt, l.DueBasis))
+	}
+	// The flagged filings newest first, after the late block.
+	flagged := slices.DeleteFunc(slices.Clone(doc.Filings), func(f EdgarFiling) bool { return len(f.Flags) == 0 })
+	slices.SortStableFunc(flagged, func(a, b EdgarFiling) int { return strings.Compare(b.Filed, a.Filed) })
+	for _, f := range flagged {
+		var what []string
+		for _, fl := range f.Flags {
+			switch fl {
+			case edgar.FlagLateFiling:
+				what = append(what, "late-filing notice (Form 12b-25)")
+			case edgar.FlagAmendment:
+				what = append(what, "amendment")
+			default:
+				m, _ := edgar.RedFlagMeaning(fl)
+				what = append(what, "Item "+fl+" "+m)
+			}
+		}
+		line := fmt.Sprintf("- %s filed %s", f.Form, f.Filed)
+		if f.Period != "" {
+			line += ", period " + f.Period
+		}
+		flags = append(flags, fmt.Sprintf("%s, %s: %s. %s", line, f.Accession, strings.Join(what, "; "), f.URL))
+	}
+	if len(flags) > 0 {
+		fmt.Fprintf(&b, "## Red flags: %s\n\n%s\n\n", ticker, strings.Join(flags, "\n"))
+	}
+	fmt.Fprintf(&b, "## Filings: %s, %s (CIK %d), as of %s\n\n", ticker, doc.Name, doc.CIK, doc.AsOf)
+	rows := make([][]string, 0, len(doc.Filings))
+	for _, f := range doc.Filings {
+		rows = append(rows, []string{f.Form, f.Filed, dash(f.Period), dash(f.Items), dash(strings.Join(f.Flags, ", ")), f.Accession, f.URL})
+	}
+	b.WriteString(mdTable([]string{"Form", "Filed", "Period", "Items", "Flags", "Accession", "URL"}, rows))
+	if len(doc.FFO) > 0 {
+		b.WriteString("\nFFO (millions of USD, XBRL): ")
+		var ys []string
+		for _, y := range doc.FFO {
+			ys = append(ys, fmt.Sprintf("%s %.2f", y.PeriodEnd, y.FFOm))
+		}
+		b.WriteString(strings.Join(ys, "; ") + "\n")
+	}
+	for _, n := range doc.Notes {
+		b.WriteString("\nNote: " + n + "\n")
+	}
+	return b.String()
+}
+
+// dash is an empty table cell, shown as one.
+func dash(s string) string {
+	if s == "" {
+		return "–"
+	}
+	return s
+}
+
 func edgarCmd(e *env) *cobra.Command {
 	var ffo bool
 	c := &cobra.Command{
 		Use:   "edgar <TICKER>",
-		Short: "SEC filings (latest 10-K, 10-Qs, proxy, 8-Ks) and REIT FFO into data/stocks/<T>/edgar.yaml",
-		Long: `For US filers only. Lists the latest 10-K, the last three 10-Qs, the latest DEF 14A and the last
-five 8-Ks with their document URLs (open one with pb fetch-url). --ffo (default on for REITs in
-financial_data.yaml) assembles annual FFO from the company's XBRL facts; pb derive then judges a
-REIT's payout on FFO. No credential; SEC_USER_AGENT overrides the default User-Agent.
+		Short: "SEC filings (latest 10-K, 10-Qs, proxy, 8-Ks, red flags) and REIT FFO into data/stocks/<T>/edgar.yaml",
+		Long: `For US filers only. Lists the latest 10-K, the last three 10-Qs, the latest DEF 14A, the last
+five 8-Ks plus any red-flag 8-K and any late-filing notice of the last 12 months, with their document
+and index URLs (open one with pb fetch-url; the index lists the exhibits). A foreign filer's 20-F,
+6-Ks and NT 20-F are listed instead.
+
+Red-flag 8-K items: 1.03 bankruptcy or receivership; 2.06 material impairment; 3.01 delisting notice
+or failure to meet a listing standard; 4.01 change of the certifying accountant; 4.02 non-reliance on
+previously issued financial statements (a restatement); 5.02 departure or appointment of a director
+or officer. Each filing's flags name those items, late_filing for an NT 10-K / NT 10-Q / NT 20-F, and
+amendment for an "/A". A late block says the next 10-Q or 10-K is past its deadline (by the filer
+category EDGAR states, else the longest; an NT form extends a 10-Q by 5 days and a 10-K by 15).
+--md prints a Red flags section first when there are any, then the filings.
+
+--ffo (default on for REITs in financial_data.yaml) assembles annual FFO from the company's XBRL
+facts; pb derive then judges a REIT's payout on FFO. No credential; SEC_USER_AGENT overrides the
+default User-Agent.
 Example:
-  pb edgar KO`,
+  pb edgar KO --md`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ts, err := e.targets(args, false, kindStock)
@@ -184,35 +329,7 @@ Example:
 			if err != nil {
 				return err
 			}
-			doc := EdgarDoc{AsOf: e.today(), Source: "sec edgar", CIK: reg.CIK, Name: sub.Name, SIC: sub.SICDesc, FYEnd: sub.FYEnd}
-			add := func(f edgar.Filing) {
-				doc.Filings = append(doc.Filings, EdgarFiling{Form: f.Form, Filed: day(f.Filed), Period: day(f.Period), Items: f.Items, URL: f.DocURL, Index: f.IndexURL})
-			}
-			for _, form := range []string{"10-K", "DEF 14A"} {
-				if f, ok := sub.Latest(form); ok {
-					add(f)
-				}
-			}
-			for _, f := range sub.Recent("10-Q", 3) {
-				add(f)
-			}
-			for _, f := range sub.Recent("8-K", 5) {
-				add(f)
-			}
-			// A foreign private issuer (an ADR) files a 20-F (40-F from Canada) and 6-Ks instead.
-			if len(doc.Filings) == 0 {
-				for _, form := range []string{"20-F", "40-F"} {
-					if f, ok := sub.Latest(form); ok {
-						add(f)
-					}
-				}
-				for _, f := range sub.Recent("6-K", 5) {
-					add(f)
-				}
-				if len(doc.Filings) > 0 {
-					doc.Notes = append(doc.Notes, "foreign private issuer: the annual report is the 20-F (or 40-F), interim news the 6-K")
-				}
-			}
+			doc := edgarDocFrom(sub, e.now().UTC())
 			if !cmd.Flags().Changed("ffo") {
 				ffo = e.isREIT(t.Ticker)
 			}
@@ -230,6 +347,10 @@ Example:
 				}
 			}
 			if _, err := e.writeYAML(doc, "stocks", t.Ticker, "edgar.yaml"); err != nil {
+				return err
+			}
+			if e.md {
+				_, err = fmt.Fprint(e.out, edgarMarkdown(t.Ticker, doc))
 				return err
 			}
 			return e.printJSON(doc)

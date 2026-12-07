@@ -256,8 +256,12 @@ func (n *Newsroom) Read(ctx context.Context, a ReadArticleArgs) (string, error) 
 			"Open it with %s, which records what it found, or cite it by id and publisher and say the body was not read.",
 			id, row.Publisher, row.URL, ToolFetchURL), nil
 	}
-	if n.feeds.Broker == nil {
-		return "", fmt.Errorf("livetool: %s is a broker row and this run has no broker feed", id)
+	// A broker row whose body cannot be fetched now is still a recorded headline: say what was
+	// recorded and how to cite it, as the Eulerpool branch does, rather than fail the read.
+	if row := l.Items[i]; n.feeds.Broker == nil {
+		return fmt.Sprintf("%s [%s, %s] is a broker row, recorded in %s with the headline: %s\n"+
+			"Its body could not be read in this run (no live broker session). Cite it by id, publisher and date, and say the body was not read.",
+			id, row.Publisher, newsStamp(row.PublishedAt), NewsLedgerFile, row.Headline), nil
 	}
 	return n.feeds.Broker.Article(ctx, id)
 }

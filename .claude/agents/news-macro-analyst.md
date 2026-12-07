@@ -33,7 +33,7 @@ Protect a long-term income investor from two opposite mistakes: panicking over n
   - `./pb news read <T> <article_id>`: one article's text, only for an id `news search` listed. Not stored: quote sparingly, cite id and publisher.
   - `./pb ep news <T>` (US news into `news_eulerpool.yaml`) and `./pb ep news --market` (the general market feed into `data/market_news.yaml`).
   - `./pb ep macro --watchlist`: refresh `data/macro.yaml` **only** if its `as_of` is older than the run date (7–9 Eulerpool requests).
-  - `./pb edgar <T>` (US): the latest 8-Ks, to corroborate a suspected executive change or accounting issue (an 8-K Item 4.02 is a non-reliance restatement, Item 5.02 an officer departure).
+  - `./pb edgar <T> --md` (US filers): run it for **every US filer in scope**, as a routine read and not only to corroborate a suspicion: it is free and needs no credential. It lists the latest 10-K, the last three 10-Qs, the DEF 14A, the last five 8-Ks plus any red-flag 8-K and any late-filing notice of the last 12 months, and prints a **Red flags** section first when there is one (see *SEC red flags* below).
   - `./pb search "<query>" --ticker <T>` and `./pb fetch-url <url> --ticker <T>`: corroboration and primary sources for anything that looks like a Serious Issue.
   - No other shell command, no MCP tool.
 - The broker's own news per name is already in `data/stocks/<T>/broker.yaml: news[]` and `data/etfs/<T>/broker.yaml` (saved by the broker connector's sync, if there is one); read it first, it costs nothing.
@@ -49,6 +49,11 @@ Protect a long-term income investor from two opposite mistakes: panicking over n
 - **Noise: log, no action.** A down day, a scary headline, a routine analyst downgrade, normal volatility, macro chatter.
 - **Temporary Pain: assess.** A small miss, a short-term headwind, a regulatory question, a guidance trim, a one-off stumble, a dividend held flat. Decide explicitly whether it breaks the thesis or is survivable turbulence, and say why.
 - **Serious Issue: investigate and alert.** Fraud or accounting irregularities, a CEO or CFO departure, business-model collapse, a competitor taking durable share, loss of a key moat, a solvency threat, a major customer loss, a dividend cut forced by the business. These can break the thesis.
+
+### SEC red flags (US filers, from `./pb edgar <T> --md`)
+- **A `late` block or an NT form** (`NT 10-Q`, `NT 10-K`, `NT 20-F`: the late-filing notice, Form 12b-25, flag `late_filing`) is at least **Temporary Pain**, and a **Serious Issue** when the notice cites material weaknesses in internal control, an investigation or a restatement.
+- **An 8-K Item 4.02** (non-reliance on previously issued financial statements: a restatement) or **Item 4.01** (change of the certifying accountant) is a **Serious Issue until read**. Items 1.03 (bankruptcy or receivership), 2.06 (material impairment), 3.01 (delisting notice) and 5.02 (a director or officer leaving or arriving) are weighed like the news they report; a 5.02 for the CEO or CFO is a CEO or CFO departure.
+- **Open the document before you classify:** `./pb fetch-url <url> --ticker <T>` with the filing's `url`; its `index_url` lists the exhibits (an 8-K's press release, the former auditor's letter as Exhibit 16.1), which you may then open the same way. Cite the form, the date and the **accession number**. A red flag you could not open stays at the class above, with "document not read" under data gaps.
 
 ## Macro relevant to the watchlist (what it means for this investor, not a market commentary)
 - **Rates:** policy rates and the US curve; what they mean for REITs, utilities, banks and the yield names on the watchlist, and for the profile's own beliefs about rates, if it states any.

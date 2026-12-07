@@ -77,6 +77,11 @@ working. A count or figure where 0 is real is written whenever its block is pres
   and `surprise_pct`, plus `recent_surprises` (`[{fiscal_year, fiscal_period, result, pct}]`, the
   broker's last four). Agents read the next date with
   `./pb get --watchlist broker.yaml 'upcoming_events[type=EARNINGS].time' …`.
+- `edgar.yaml` (written by `pb edgar`): `filings[].accession` and `filings[].flags` (the red-flag 8-K
+  items of `edgar.RedFlagItems`, `late_filing` for an NT form, `amendment` for an "/A"), and a
+  top-level `late` block (`period_end`, `due`, `form`, `nt_filed`, `nt_accession`, `due_basis`) when
+  the next 10-Q or 10-K is past its deadline. `pb fetch-url` on a filing's `index_url` records the
+  filing's own documents in `sources.yaml`, so an exhibit can be opened next.
 - `data/etfs/<T>/human_view.yaml: fund` (`medalist`, `medalist_as_of`, `people`, `process`,
   `parent`, `star_rating`, `category`, `category_index`, `sustainability`): a fund's human view, in
   its own block since funds have no moat or fair value. `covered` keeps its meaning (an analyst set

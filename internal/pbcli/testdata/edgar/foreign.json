@@ -1,0 +1,63 @@
+{
+  "cik": "0009999901",
+  "name": "Testco Overseas plc",
+  "tickers": [
+    "TSTF"
+  ],
+  "sicDescription": "Test Services",
+  "category": "Non-accelerated filer",
+  "fiscalYearEnd": "1231",
+  "filings": {
+    "recent": {
+      "accessionNumber": [
+        "0009999901-28-000100",
+        "0009999901-28-000099",
+        "0009999901-28-000098",
+        "0009999901-28-000097",
+        "0009999901-28-000096"
+      ],
+      "filingDate": [
+        "2028-10-30",
+        "2028-08-01",
+        "2028-05-12",
+        "2028-05-01",
+        "2028-04-28"
+      ],
+      "reportDate": [
+        "2028-09-30",
+        "2028-06-30",
+        "2027-12-31",
+        "2027-12-31",
+        "2028-03-31"
+      ],
+      "form": [
+        "6-K",
+        "6-K",
+        "20-F",
+        "NT 20-F",
+        "6-K"
+      ],
+      "items": [
+        "",
+        "",
+        "",
+        "",
+        ""
+      ],
+      "primaryDocument": [
+        "tstf-6k-20281030.htm",
+        "tstf-6k-20280801.htm",
+        "tstf-20f2027.htm",
+        "tstf-nt20f.htm",
+        "tstf-6k-20280428.htm"
+      ],
+      "primaryDocDescription": [
+        "6-K",
+        "6-K",
+        "20-F",
+        "NT 20-F",
+        "6-K"
+      ]
+    }
+  }
+}

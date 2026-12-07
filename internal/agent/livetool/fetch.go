@@ -94,7 +94,8 @@ func (f *Fetcher) Description() string {
 	return "Open a URL that is ALREADY evidence in this run and return its text. " +
 		"The address must be printed in one of your inputs - a filing section truncated to a " +
 		"character budget prints the filing's own URL - or have been returned by an earlier " +
-		"web_search. An address you invented is refused. What comes back is recorded in " +
+		"web_search. An EDGAR filing's index page lists its exhibits, and opening it makes each of " +
+		"them openable. An address you invented is refused. What comes back is recorded in " +
 		LedgerFile + " so a reader can check anything you cite from it."
 }
 
@@ -131,17 +132,26 @@ func (f *Fetcher) Fetch(ctx context.Context, a FetchArgs) (string, error) {
 		return "", err
 	}
 
-	// Recorded before it is returned, exactly as web_search records its hits.
-	if _, err := Append(f.dir, f.now, []Source{{
+	// Recorded before it is returned, exactly as web_search records its hits. An EDGAR filing
+	// index also records the filing's own documents, which makes them openable next.
+	docs := filingDocuments(u, body)
+	if _, err := Append(f.dir, f.now, append([]Source{{
 		URL:      raw,
 		Title:    title(body),
 		Snippet:  clip(text, snippetLimit),
 		TextFile: tf,
-	}}); err != nil {
+	}}, docs...)); err != nil {
 		return "", err
 	}
 
-	return fmt.Sprintf("%s\n\nRecorded in %s (text in %s). Cite it by that URL.\n\n%s", raw, LedgerFile, tf, shown), nil
+	out := fmt.Sprintf("%s\n\nRecorded in %s (text in %s). Cite it by that URL.\n\n%s", raw, LedgerFile, tf, shown)
+	if len(docs) > 0 {
+		out += "\n\nThe filing's documents, recorded in " + LedgerFile + " so each can be opened with " + ToolFetchURL + ":"
+		for _, d := range docs {
+			out += "\n- " + d.Title + ": " + d.URL
+		}
+	}
+	return out, nil
 }
 
 // window is the part of text the caller asked for (find, offset, max), clipped and marked, with the
