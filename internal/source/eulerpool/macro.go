@@ -311,7 +311,8 @@ func (c *Client) macroCalendar(ctx context.Context, s *fetchState, m *Macro, are
 			codes = append(codes, strings.ToLower(a))
 		}
 	}
-	q := url.Values{"start": {day(now.AddDate(0, 0, -opt.LookbackDays))}, "end": {day(now.AddDate(0, 0, opt.AheadDays))}, "countries": {strings.Join(codes, ",")}}
+	end := day(now.AddDate(0, 0, opt.AheadDays))
+	q := url.Values{"start": {day(now.AddDate(0, 0, -opt.LookbackDays))}, "end": {end}, "countries": {strings.Join(codes, ",")}}
 	var evs []wireEvent
 	if !s.soft(ctx, "macro calendar", c.getJSON(ctx, "macro/calendar", q, TTLMacro, &evs)) {
 		return
@@ -339,11 +340,19 @@ func (c *Client) macroCalendar(ctx context.Context, s *fetchState, m *Macro, are
 	nowMs := now.UnixMilli()
 	cpi := map[string]CPIRow{}
 	policy := map[string]PolicyRate{}
+	// lastPast is the newest release before now, lastActual the newest with a value: they tell a
+	// vendor whose data stops from a quiet month.
+	var lastPast, lastActual int64
+	upcoming := false
 	for _, k := range keys {
 		e := best[k]
 		when := time.UnixMilli(k.t).UTC()
 		area := strings.ToUpper(e.Country)
 		if k.t < nowMs {
+			lastPast = k.t
+			if e.Actual.OK {
+				lastActual = k.t
+			}
 			switch {
 			case e.Actual.OK && (e.Name == "Inflation Rate YoY" || strings.HasPrefix(e.Name, "Inflation Rate YoY ")):
 				cpi[area] = CPIRow{Area: area, Name: e.Name, Reference: refMonth(e.Reference, when), Value: e.Actual.V, Previous: e.Previous.Ptr(), Released: day(when)}
@@ -352,10 +361,12 @@ func (c *Client) macroCalendar(ctx context.Context, s *fetchState, m *Macro, are
 			}
 			continue
 		}
+		upcoming = true
 		if keep(e.Name) {
 			m.Calendar = append(m.Calendar, Event{Date: day(when), Country: area, Name: e.Name, Previous: e.Previous.Ptr(), Consensus: e.Consensus.Ptr()})
 		}
 	}
+	calendarGaps(s, upcoming, lastPast, lastActual, end)
 	for _, a := range areas {
 		if r, ok := cpi[a]; ok {
 			m.CPI = append(m.CPI, r)
@@ -367,6 +378,27 @@ func (c *Client) macroCalendar(ctx context.Context, s *fetchState, m *Macro, are
 		} else if !ok && a != "US" && ccy[a] != "EUR" {
 			s.gap("eulerpool: no policy-rate decision for %s in the last %d days of the macro calendar", a, opt.LookbackDays)
 		}
+	}
+}
+
+// calendarGaps names a calendar that stops before now (no upcoming event: the vendor's data ends, not
+// the schedule) and actuals that stop more than 14 days before the newest past release (CPI and
+// policy rows then lag). Times are Unix milliseconds; 0 is none.
+func calendarGaps(s *fetchState, upcoming bool, lastPast, lastActual int64, end string) {
+	at := func(ms int64) string {
+		if ms == 0 {
+			return "none"
+		}
+		return day(time.UnixMilli(ms).UTC())
+	}
+	if !upcoming {
+		s.gap("eulerpool: the macro calendar has no event after %s (newest actual %s) for a window to %s; the upcoming calendar is empty because the vendor's data stops there, not because nothing is scheduled", at(lastPast), at(lastActual), end)
+		return
+	}
+	if lastPast != 0 && lastActual == 0 {
+		s.gap("eulerpool: the macro calendar has no actual value though releases run to %s; the CPI and policy-rate rows lag", at(lastPast))
+	} else if lastPast-lastActual > 14*24*time.Hour.Milliseconds() {
+		s.gap("eulerpool: the macro calendar's actuals stop at %s though releases run to %s; the CPI and policy-rate rows lag", at(lastActual), at(lastPast))
 	}
 }
 

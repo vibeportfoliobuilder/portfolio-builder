@@ -167,26 +167,17 @@ func epMacroCmd(e *env) *cobra.Command {
 		Short: "Fetch macro data for the watchlist's countries into data/macro.yaml",
 		Long: `7–9 requests: policy rates, US rates, FX against the home currency (1m and 1y change), CPI, the macro calendar
 (60 days back, 28 ahead) and country risk. The country pack's macro_areas are always included; --watchlist adds the
-countries of the watched stocks (from financial_data.yaml or watchlist.yaml).
+countries of the watched stocks, from watchlist.yaml and financial_data.yaml (both when they differ: an ADR is
+listed in the US but its home country's macro and risk still matter).
 pb derive reads the FX block to convert market caps into USD, so run this before derive.
 Example:
   pb ep macro --watchlist`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cs := listSet(countries)
 			if watch {
-				w, err := e.readWatchlist()
-				if err != nil {
+				var err error
+				if cs, err = e.watchCountries(cs); err != nil {
 					return err
-				}
-				for _, it := range w.Items {
-					c := it.Country
-					var d eulerpool.Dossier
-					if ok, _ := e.readYAML(&d, "stocks", dirName(it.Ticker), "financial_data.yaml"); ok && d.Identity.Country != "" {
-						c = d.Identity.Country
-					}
-					if c = strings.ToUpper(c); c != "" && !slices.Contains(cs, c) {
-						cs = append(cs, c)
-					}
 				}
 			}
 			cl, err := epClient()
@@ -204,11 +195,34 @@ Example:
 			return e.printJSON(map[string]any{"file": p, "countries": m.Countries, "fx": m.FX, "data_gaps": m.DataGaps, "requests": cl.Requests()})
 		},
 	}
-	c.Flags().BoolVar(&watch, "watchlist", false, "add the watchlist's countries")
+	c.Flags().BoolVar(&watch, "watchlist", false, "add the watched stocks' countries, from watchlist.yaml and financial_data.yaml")
 	c.Flags().StringVar(&countries, "countries", "", "comma-separated alpha-2 countries to add")
 	c.Flags().IntVar(&back, "lookback-days", 0, "calendar days back (default 60)")
 	c.Flags().IntVar(&ahead, "ahead-days", 0, "calendar days ahead (default 28)")
 	return c
+}
+
+// watchCountries adds the watched names' countries to cs: the watchlist row's, then the dossier's when it
+// differs (the vendor gives a depositary receipt its listing country, and a moved listing can make the
+// dossier's the truer one), each once, in watchlist order.
+func (e *env) watchCountries(cs []string) ([]string, error) {
+	w, err := e.readWatchlist()
+	if err != nil {
+		return nil, err
+	}
+	add := func(c string) {
+		if c = strings.ToUpper(strings.TrimSpace(c)); c != "" && !slices.Contains(cs, c) {
+			cs = append(cs, c)
+		}
+	}
+	for _, it := range w.Items {
+		add(it.Country)
+		var d eulerpool.Dossier
+		if ok, _ := e.readYAML(&d, "stocks", dirName(it.Ticker), "financial_data.yaml"); ok {
+			add(d.Identity.Country)
+		}
+	}
+	return cs, nil
 }
 
 func epNewsCmd(e *env) *cobra.Command {
