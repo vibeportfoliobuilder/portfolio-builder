@@ -70,7 +70,7 @@ Out of scope: {ETFs on the watchlist}
 
 ## {TICKER} — {Name}
 - Human view ({source}): {moat} / {trend}, uncertainty {u}, newest commentary {date} ({N} months old)  (human_view.yaml)
-- Secondary human view: broker consensus {rating, target} (broker.yaml) or none
+- Secondary human view: broker consensus {rating, target, Buy/Hold/Sell with the change vs a year ago where stated} (derived.yaml: broker_consensus) or none
 - Result: CONSISTENT / DISAGREES ({axis}) / UNTESTABLE — confidence {L/M/H}
 ### Reverse-engineering test
 ### Financial fingerprint

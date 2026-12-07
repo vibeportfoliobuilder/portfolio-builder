@@ -89,12 +89,83 @@ type HumanViewSummary struct {
 	Uncertainty string `yaml:"uncertainty,omitempty" json:"uncertainty,omitempty"`
 }
 
-// TargetSummary is the broker's analyst consensus (broker.yaml), a second human view.
+// TargetSummary is the broker's analyst consensus (broker.yaml: company): a secondary human view,
+// never a fair value. Every field is absent when the broker does not state it.
 type TargetSummary struct {
 	TargetMean float64 `yaml:"target_mean,omitempty" json:"target_mean,omitempty"`
 	Analysts   int     `yaml:"analysts,omitempty" json:"analysts,omitempty"`
 	RatingMean float64 `yaml:"rating_mean,omitempty" json:"rating_mean,omitempty"`
 	RatingDate string  `yaml:"rating_date,omitempty" json:"rating_date,omitempty"`
+	// Buy, Hold and Sell are the broker's analyst counts on RatingsAsOf (company.rating_counts);
+	// pointers, since 0 is a real count.
+	Buy         *int   `yaml:"buy,omitempty" json:"buy,omitempty"`
+	Hold        *int   `yaml:"hold,omitempty" json:"hold,omitempty"`
+	Sell        *int   `yaml:"sell,omitempty" json:"sell,omitempty"`
+	RatingsAsOf string `yaml:"ratings_as_of,omitempty" json:"ratings_as_of,omitempty"`
+	// BuyShareChangePP is the buy share of all ratings now less a year ago (rating_counts_year_ago,
+	// dated YearAgoAsOf), in percentage points: the consensus's drift, not a valuation.
+	BuyShareChangePP *float64 `yaml:"buy_share_change_pp,omitempty" json:"buy_share_change_pp,omitempty"`
+	YearAgoAsOf      string   `yaml:"year_ago_as_of,omitempty" json:"year_ago_as_of,omitempty"`
+	// EPSNextEstimate is the broker's EPS estimate for the first fiscal year not yet reported
+	// (EPSNextFiscalYear): the street's figure, to cross-check a base case, never the case itself.
+	EPSNextEstimate   *float64 `yaml:"eps_next_estimate,omitempty" json:"eps_next_estimate,omitempty"`
+	EPSNextFiscalYear int      `yaml:"eps_next_fiscal_year,omitempty" json:"eps_next_fiscal_year,omitempty"`
+	// EPSBeatsLast4Y counts the last (up to four) reported fiscal years whose actual EPS met or beat
+	// the estimate; EPSYearsCompared says how many years it looked at.
+	EPSBeatsLast4Y   *int `yaml:"eps_beats_last_4y,omitempty" json:"eps_beats_last_4y,omitempty"`
+	EPSYearsCompared int  `yaml:"eps_years_compared,omitempty" json:"eps_years_compared,omitempty"`
+}
+
+// brokerConsensus summarises the broker's company page; only what it states is carried.
+func brokerConsensus(co *broker.Company) *TargetSummary {
+	s := &TargetSummary{TargetMean: co.TargetMean, Analysts: co.TargetAnalysts, RatingMean: co.RatingMean, RatingDate: co.RatingDate}
+	if rc := co.RatingCounts; rc != nil {
+		s.Buy, s.Hold, s.Sell, s.RatingsAsOf = &rc.Buy, &rc.Hold, &rc.Sell, rc.Date
+		if ya := co.RatingCountsYearAgo; ya != nil {
+			now, then := buyShare(*rc), buyShare(*ya)
+			if now != nil && then != nil {
+				s.BuyShareChangePP, s.YearAgoAsOf = rounded(*now-*then, 1), ya.Date
+			}
+		}
+	}
+	var fy []broker.EPSPeriod
+	for _, p := range co.EPS {
+		if strings.EqualFold(p.Period, "FY") {
+			fy = append(fy, p)
+		}
+	}
+	var reported []broker.EPSPeriod
+	for _, p := range fy {
+		switch {
+		case p.Actual != nil && p.Estimate != nil:
+			reported = append(reported, p)
+		case p.Actual == nil && p.Estimate != nil && s.EPSNextEstimate == nil:
+			s.EPSNextEstimate, s.EPSNextFiscalYear = p.Estimate, p.FiscalYear
+		}
+	}
+	if len(reported) > 4 {
+		reported = reported[len(reported)-4:]
+	}
+	if len(reported) > 0 {
+		beats := 0
+		for _, p := range reported {
+			if *p.Actual >= *p.Estimate {
+				beats++
+			}
+		}
+		s.EPSBeatsLast4Y, s.EPSYearsCompared = &beats, len(reported)
+	}
+	return s
+}
+
+// buyShare is buys as a percentage of all ratings; nil with no ratings.
+func buyShare(rc broker.RatingCounts) *float64 {
+	n := rc.Buy + rc.Hold + rc.Sell
+	if n <= 0 {
+		return nil
+	}
+	v := float64(rc.Buy) / float64(n) * 100
+	return &v
 }
 
 func deriveCmd(e *env) *cobra.Command {
@@ -278,7 +349,7 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 	}
 	if lyOK && ly.Company != nil {
 		co := ly.Company
-		out.BrokerConsensus = &TargetSummary{TargetMean: co.TargetMean, Analysts: co.TargetAnalysts, RatingMean: co.RatingMean, RatingDate: co.RatingDate}
+		out.BrokerConsensus = brokerConsensus(co)
 		if out.DividendCurrency == "" {
 			out.DividendCurrency = normCcy(ly.Instrument.Currency)
 		}

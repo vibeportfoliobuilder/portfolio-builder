@@ -929,6 +929,12 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
     if (rk && rk.gate_why) h += '<p class="xs muted">Index screen missed: ' + esc(rk.gate_why) + ".</p>";
     return h + "</div>";
   }
+  // bhsText is pb derive's broker_consensus split, "16/5/2 (+13.6 pp buy share vs a year ago)".
+  function bhsText(bc) {
+    var t = esc(bc.buy) + "/" + esc(bc.hold) + "/" + esc(bc.sell);
+    if (bc.buy_share_change_pp != null) t += ' <span class="xs muted">(' + (bc.buy_share_change_pp > 0 ? "+" : "") + f(bc.buy_share_change_pp, 1) + " pp buy share vs " + esc(bc.year_ago_as_of || "a year ago") + ")</span>";
+    return t + (bc.ratings_as_of ? ' <span class="xs muted">' + esc(bc.ratings_as_of) + "</span>" : "");
+  }
   function fact(label, val) { return "<div><dt>" + esc(label) + "</dt><dd>" + val + "</dd></div>"; }
   function card(n) {
     var d = n.derived || {}, r = d.rules || {}, fd = n.financial || {}, hv = n.human_view, ly = n.broker || {}, co = ly.company || {}, fund = ly.fund;
@@ -956,8 +962,12 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
           fact("Financial health", esc(hv.quantitative.financial_health || "–")) + '</dl><p class="xs muted">' + esc(hv.quantitative.note || "") + "</p>"
         : '<p class="small muted">' + (hv ? "The research source does not cover this name." : "No human view yet: no research connector, human_view.yaml or web source for this name (data gap).") + "</p>")) +
         (hv && (hv.fair_value_note || hv.moat_trend_note) ? '<p class="xs muted">' + esc([hv.fair_value_note, hv.moat_trend_note].filter(Boolean).join(". ")) + ".</p>" : "") + "</div>";
-      h += '<div class="sub"><h4>Broker analyst view</h4>' + (co && (co.target_mean || co.rating_mean) ? '<dl class="facts">' + fact("Rating (1 buy – 5 sell)", f(co.rating_mean, 2)) +
-        fact("Target low / mean / high", [co.target_low, co.target_mean, co.target_high].map(function (v) { return f(v, 2); }).join(" / ")) + fact("Analysts", esc(co.target_analysts || "–")) + fact("As of", esc(co.rating_date || "–")) + "</dl>"
+      var bc = d.broker_consensus || {};
+      h += '<div class="sub"><h4>Broker analyst view</h4>' + (co && (co.target_mean || co.rating_mean || bc.buy != null || bc.eps_next_estimate != null) ? '<dl class="facts">' + fact("Rating (1 buy – 5 sell)", f(co.rating_mean, 2)) +
+        (bc.buy != null ? fact("Buy / Hold / Sell", bhsText(bc)) : "") +
+        fact("Target low / mean / high", [co.target_low, co.target_mean, co.target_high].map(function (v) { return f(v, 2); }).join(" / ")) + fact("Analysts", esc(co.target_analysts || "–")) + fact("As of", esc(co.rating_date || "–")) +
+        (bc.eps_next_estimate != null ? fact("EPS estimate FY" + esc(bc.eps_next_fiscal_year || ""), f(bc.eps_next_estimate, 2) + (bc.eps_beats_last_4y != null ? ' <span class="xs muted">(met or beat in ' + esc(bc.eps_beats_last_4y) + " of the last " + esc(bc.eps_years_compared) + " years)</span>" : "")) : "") + "</dl>" +
+        '<p class="xs muted">The broker\'s consensus: a secondary human view, not a fair value.</p>'
         : '<p class="small muted">No broker company data: no connector sync for this name yet.</p>') + "</div></div>";
       h += '<div class="two"><div class="sub"><h4>Dividend per share by fiscal year</h4><div class="chart-box" id="' + id + '-div"></div></div><div class="sub"><h4>Price, monthly closes' + (hv && hv.fair_value ? " vs fair value" : "") + '</h4><div class="legend" id="' + id + '-pleg"></div><div class="chart-box" id="' + id + '-px"></div></div></div>';
       var years = (fd.years || []).slice(-6), est = (get(fd, "analyst.estimates") || []);

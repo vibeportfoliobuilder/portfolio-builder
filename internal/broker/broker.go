@@ -71,6 +71,31 @@ type Company struct {
 	TargetAnalysts   int      `yaml:"target_analysts,omitempty" json:"target_analysts,omitempty"`
 	RatingMean       float64  `yaml:"rating_mean,omitempty" json:"rating_mean,omitempty"`
 	RatingDate       string   `yaml:"rating_date,omitempty" json:"rating_date,omitempty"`
+	// RatingCounts is the analysts' buy/hold/sell split of the latest month the broker states;
+	// RatingCountsYearAgo the same month a year earlier, when stated. Nil: not stated.
+	RatingCounts        *RatingCounts `yaml:"rating_counts,omitempty" json:"rating_counts,omitempty"`
+	RatingCountsYearAgo *RatingCounts `yaml:"rating_counts_year_ago,omitempty" json:"rating_counts_year_ago,omitempty"`
+	// EPS is reported against projected EPS per fiscal year and quarter, oldest first; a period not
+	// yet reported carries only its estimate.
+	EPS []EPSPeriod `yaml:"eps,omitempty" json:"eps,omitempty"`
+}
+
+// RatingCounts is how many analysts rate the stock buy, hold and sell on a date. The counts are
+// always written, since 0 is a real count; the block itself is absent when the broker states none.
+type RatingCounts struct {
+	Date string `yaml:"date" json:"date"`
+	Buy  int    `yaml:"buy" json:"buy"`
+	Hold int    `yaml:"hold" json:"hold"`
+	Sell int    `yaml:"sell" json:"sell"`
+}
+
+// EPSPeriod is one fiscal period's EPS: Period is FY or Q1…Q4. Actual is nil until reported.
+type EPSPeriod struct {
+	FiscalYear  int      `yaml:"fiscal_year" json:"fiscal_year"`
+	Period      string   `yaml:"period" json:"period"`
+	Actual      *float64 `yaml:"actual,omitempty" json:"actual,omitempty"`
+	Estimate    *float64 `yaml:"estimate,omitempty" json:"estimate,omitempty"`
+	SurprisePct *float64 `yaml:"surprise_pct,omitempty" json:"surprise_pct,omitempty"`
 }
 
 // Fund is the broker's fund page: policy, costs, yield, holdings and documents.

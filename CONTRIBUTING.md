@@ -62,6 +62,17 @@ runs only while that pack is active, and several connectors can live side by sid
   files go under `data/portfolio/`, the human view is `human_view.yaml` (its `broker_id` feeds the
   news feed).
 
+### Schema notes (optional keys a connector may fill)
+Every key below is optional: a connector that leaves it out, and every older `data/` folder, keeps
+working. A count or figure where 0 is real is written whenever its block is present.
+- `broker.yaml: company.rating_counts` and `rating_counts_year_ago` (`{date, buy, hold, sell}`: the
+  latest month's analyst split and the same month a year earlier), and `company.eps`
+  (`[{fiscal_year, period: FY|Q1…Q4, actual, estimate, surprise_pct}]`, oldest first; a period not
+  yet reported has no `actual`). `pb derive` reads them into `derived.yaml: broker_consensus`
+  (`buy`, `hold`, `sell`, `ratings_as_of`, `buy_share_change_pp`, `year_ago_as_of`,
+  `eps_next_estimate`, `eps_next_fiscal_year`, `eps_beats_last_4y`, `eps_years_compared`): the
+  broker's consensus, a secondary human view, never a fair value.
+
 ## Code rules
 - Imports point downward: `internal/pbcli` → `internal/rules` → `internal/stock/*`, `internal/pack`;
   `internal/report` is rendering only; `internal/source/*` → `internal/{httpx,cache,store,docfmt,core}`.
