@@ -1,0 +1,31 @@
+# Dependabot: weekly update pull requests for every dependency, one PR per ecosystem.
+# The test workflow runs on each PR, so an update lands only when make test stays green.
+version: 2
+updates:
+  # Go modules (go.mod): direct and indirect dependencies.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    allow:
+      - dependency-type: all
+    groups:
+      go-modules:
+        patterns: ["*"]
+    commit-message:
+      prefix: "go.mod"
+    open-pull-requests-limit: 5
+
+  # GitHub Actions used by .github/workflows/*.yml (checkout, setup-go, setup-node).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
+    open-pull-requests-limit: 5
