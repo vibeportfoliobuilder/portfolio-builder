@@ -75,3 +75,51 @@ func TestOldBrokerFileStillDecodes(t *testing.T) {
 		t.Errorf("re-encoded file differs:\n%s", out)
 	}
 }
+
+// An EARNINGS row with its hour, estimate and the broker's last four surprises round-trips next
+// to a dividend row, and the surprises keep their order.
+func TestEarningsEventRoundTrips(t *testing.T) {
+	in := Stock{AsOf: "2030-03-08", Source: "Test Broker", Company: &Company{
+		InstrumentID: "i-test", RatingCounts: &RatingCounts{Date: "2030-03-04", Buy: 3, Hold: 1, Sell: 1},
+		EPS: []EPSPeriod{{FiscalYear: 2030, Period: "FY", Estimate: fp(2.7)}},
+	}, Events: []CorporateEvent{
+		{InstrumentID: "i-test", Type: "DIVIDEND", Time: "2030-04-01", ExDate: "2030-03-14", Amount: 0.51, Currency: "XTS"},
+		{InstrumentID: "i-test", Type: "EARNINGS", Time: "2030-04-22", ReportingHour: "BMO", FiscalYear: 2030, FiscalPeriod: "Q1",
+			EPSEstimate: fp(0.66), RecentSurprises: []Surprise{
+				{FiscalYear: 2029, FiscalPeriod: "Q1", Result: "beat", Pct: fp(2.1)},
+				{FiscalYear: 2029, FiscalPeriod: "Q2", Result: "in line", Pct: fp(0)},
+				{FiscalYear: 2029, FiscalPeriod: "Q3", Result: "beat", Pct: fp(5.4)},
+				{FiscalYear: 2029, FiscalPeriod: "Q4", Result: "miss", Pct: fp(-3.23)},
+			}},
+		{InstrumentID: "i-test", Type: "EARNINGS", Time: "2030-01-28", ReportingHour: "AMC", FiscalYear: 2029, FiscalPeriod: "Q4",
+			EPSEstimate: fp(0.62), EPSActual: fp(0.6), SurprisePct: fp(-3.23)},
+	}}
+	b, err := docfmt.MarshalYAML(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out Stock
+	if err := yaml.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(in, out) {
+		t.Fatalf("round trip changed the file:\n%s", b)
+	}
+	e := out.Events[1]
+	if e.ReportingHour != "BMO" || *e.EPSEstimate != 0.66 || e.EPSActual != nil || len(e.RecentSurprises) != 4 {
+		t.Errorf("%+v", e)
+	}
+	for i, q := range []string{"Q1", "Q2", "Q3", "Q4"} {
+		if e.RecentSurprises[i].FiscalPeriod != q {
+			t.Errorf("recent_surprises[%d] = %s, want %s", i, e.RecentSurprises[i].FiscalPeriod, q)
+		}
+	}
+	// An in-line quarter's 0% is stated, so it is written.
+	if s := e.RecentSurprises[1].Pct; s == nil || *s != 0 {
+		t.Errorf("a 0%% surprise was dropped: %v", s)
+	}
+	// A dividend row gains none of the earnings keys.
+	if d := out.Events[0]; d.ReportingHour != "" || d.EPSEstimate != nil || d.RecentSurprises != nil {
+		t.Errorf("dividend row: %+v", d)
+	}
+}

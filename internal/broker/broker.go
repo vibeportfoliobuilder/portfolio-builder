@@ -2,6 +2,12 @@
 // data/stocks/<T>/broker.yaml and data/etfs/<T>/broker.yaml. A connector (the Lightyear example
 // screener is public; account connectors are built at setup) decodes its own API into these
 // types; pb only reads them. Every field is optional: a connector fills what its broker serves.
+//
+// upcoming_events rows carry the broker's own event type. Dividend rows (a declaration or a
+// payment) carry ex and payment dates and the amount. EARNINGS rows are a scheduled or
+// just-reported quarter: its time, reporting_hour as stated (BMO before the open, AMC after the
+// close), the fiscal period, the EPS estimate and, once reported, the actual and the surprise,
+// with the broker's last four surprises in recent_surprises.
 package broker
 
 // File is the per-instrument file a connector writes.
@@ -168,7 +174,8 @@ type EarningsCall struct {
 	Provider     string `yaml:"provider,omitempty" json:"provider,omitempty"`
 }
 
-// CorporateEvent is one dividend declaration or payment the broker lists.
+// CorporateEvent is one event the broker lists: a dividend declaration or payment, or an
+// EARNINGS date (see the package comment).
 type CorporateEvent struct {
 	InstrumentID string  `yaml:"instrument_id" json:"instrument_id"`
 	Type         string  `yaml:"type" json:"type"`
@@ -179,4 +186,22 @@ type CorporateEvent struct {
 	Amount       float64 `yaml:"amount,omitempty" json:"amount,omitempty"`
 	Currency     string  `yaml:"currency,omitempty" json:"currency,omitempty"`
 	Frequency    string  `yaml:"frequency,omitempty" json:"frequency,omitempty"`
+	// EARNINGS rows only. ReportingHour is as the broker states it (BMO, AMC, …); EPSActual and
+	// SurprisePct are set once the quarter is reported. Pointers: 0 is a real EPS.
+	ReportingHour   string     `yaml:"reporting_hour,omitempty" json:"reporting_hour,omitempty"`
+	FiscalYear      int        `yaml:"fiscal_year,omitempty" json:"fiscal_year,omitempty"`
+	FiscalPeriod    string     `yaml:"fiscal_period,omitempty" json:"fiscal_period,omitempty"`
+	EPSEstimate     *float64   `yaml:"eps_estimate,omitempty" json:"eps_estimate,omitempty"`
+	EPSActual       *float64   `yaml:"eps_actual,omitempty" json:"eps_actual,omitempty"`
+	SurprisePct     *float64   `yaml:"surprise_pct,omitempty" json:"surprise_pct,omitempty"`
+	RecentSurprises []Surprise `yaml:"recent_surprises,omitempty" json:"recent_surprises,omitempty"`
+}
+
+// Surprise is one of the broker's recent earnings surprises: Result as it states it (beat, miss,
+// in line) and the surprise in percent.
+type Surprise struct {
+	FiscalYear   int      `yaml:"fiscal_year" json:"fiscal_year"`
+	FiscalPeriod string   `yaml:"fiscal_period" json:"fiscal_period"`
+	Result       string   `yaml:"result,omitempty" json:"result,omitempty"`
+	Pct          *float64 `yaml:"pct,omitempty" json:"pct,omitempty"`
 }

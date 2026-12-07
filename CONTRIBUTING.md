@@ -72,6 +72,11 @@ working. A count or figure where 0 is real is written whenever its block is pres
   (`buy`, `hold`, `sell`, `ratings_as_of`, `buy_share_change_pp`, `year_ago_as_of`,
   `eps_next_estimate`, `eps_next_fiscal_year`, `eps_beats_last_4y`, `eps_years_compared`): the
   broker's consensus, a secondary human view, never a fair value.
+- `broker.yaml: upcoming_events[]` rows of `type: EARNINGS`: `time`, `reporting_hour` (as stated:
+  `BMO`, `AMC`, …), `fiscal_year`, `fiscal_period`, `eps_estimate`, and once reported `eps_actual`
+  and `surprise_pct`, plus `recent_surprises` (`[{fiscal_year, fiscal_period, result, pct}]`, the
+  broker's last four). Agents read the next date with
+  `./pb get --watchlist broker.yaml 'upcoming_events[type=EARNINGS].time' …`.
 
 ## Code rules
 - Imports point downward: `internal/pbcli` → `internal/rules` → `internal/stock/*`, `internal/pack`;
