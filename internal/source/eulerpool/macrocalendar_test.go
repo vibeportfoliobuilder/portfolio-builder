@@ -16,7 +16,9 @@ import (
 // calNow is the fake clock: 2026-11-03 12:00 UTC.
 var calNow = time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
 
-func ms(y int, m time.Month, d int) int64 { return time.Date(y, m, d, 12, 0, 0, 0, time.UTC).UnixMilli() }
+func ms(y int, m time.Month, d int) int64 {
+	return time.Date(y, m, d, 12, 0, 0, 0, time.UTC).UnixMilli()
+}
 
 // fakeCalendar serves body on macro/calendar and records the countries asked; every other route is a 404.
 func fakeCalendar(t *testing.T, body string, asked *string) *Client {
