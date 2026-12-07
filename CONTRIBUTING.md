@@ -77,6 +77,13 @@ working. A count or figure where 0 is real is written whenever its block is pres
   and `surprise_pct`, plus `recent_surprises` (`[{fiscal_year, fiscal_period, result, pct}]`, the
   broker's last four). Agents read the next date with
   `./pb get --watchlist broker.yaml 'upcoming_events[type=EARNINGS].time' …`.
+- `data/etfs/<T>/human_view.yaml: fund` (`medalist`, `medalist_as_of`, `people`, `process`,
+  `parent`, `star_rating`, `category`, `category_index`, `sustainability`): a fund's human view, in
+  its own block since funds have no moat or fair value. `covered` keeps its meaning (an analyst set
+  the rating) and a fund file is covered only when it says `covered: true`; a model's rating also
+  sits under `quantitative` with `covered: false`, and the `fund` block is filled either way. The
+  agents call that a "model rating", never "no human view"; `agents_doc_test.go` checks the
+  prompts say so, and that each `.codex/agents/*.toml` stays in step with its `.md`.
 
 ## Code rules
 - Imports point downward: `internal/pbcli` → `internal/rules` → `internal/stock/*`, `internal/pack`;

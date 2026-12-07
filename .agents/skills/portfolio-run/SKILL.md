@@ -40,7 +40,7 @@ Then the broker connector's sync, if one is installed (its own skill; it writes 
 ./pb edgar <T> [--ffo]               # each US filer (ISIN starts with US); --ffo for REITs: before derive, which reads edgar.yaml for the FFO payout
 ```
 
-Then **the human view** for each stock with no current `data/stocks/<T>/human_view.yaml`: a research connector's sync if one is installed, else a file the investor fills, else the cited web fallback. The fallback steps and the schema are in `human-view.md` next to this file; read it only when a stock needs one.
+Then **the human view** for each stock with no current `data/stocks/<T>/human_view.yaml`: a research connector's sync if one is installed, else a file the investor fills, else the cited web fallback. Likewise for each fund with no current `data/etfs/<T>/human_view.yaml` (the fund block: a Medalist rating and its pillars): a research connector's sync, else the investor's file, else none; no web fallback for a fund unless the page states the rating, its date and the analyst house. The fallback steps and the schema are in `human-view.md` next to this file; read it only when a name needs one.
 
 Then:
 ```sh

@@ -17,7 +17,8 @@ import (
 )
 
 // HumanView is data/stocks/<T>/human_view.yaml: a human analyst's moat and fair value (house
-// rule 2), from a research connector, the user's own file or a cited web source. No agent may
+// rule 2), from a research connector, the user's own file or a cited web source. A fund's is
+// data/etfs/<T>/human_view.yaml, whose view sits in Fund (funds have no moat or fair value). No agent may
 // replace these with its own moat rating or fair value. SourceURL and Summary are set when the
 // view was read from the web: the link and a short summary in the agent's own words. Rating is
 // the house's own overall label, as it states it ("4 stars", "Buy", "Outperform").
@@ -50,9 +51,28 @@ type HumanView struct {
 	MoatTrendNote string     `yaml:"moat_trend_note,omitempty" json:"moat_trend_note,omitempty"`
 	SourceURL     string     `yaml:"source_url,omitempty" json:"source_url,omitempty"`
 	Summary       string     `yaml:"summary,omitempty" json:"summary,omitempty"`
+	// Fund is a fund analyst's view, for data/etfs/<T>/ only. It is filled whoever set the rating:
+	// Covered still says whether an analyst did; a model's rating also sits in Quantitative.
+	Fund *FundView `yaml:"fund,omitempty" json:"fund,omitempty"`
 }
 
-// IsCovered reports a view a human analyst stands behind (see Covered).
+// FundView is a research house's fund rating as stated: the overall (Medalist) rating with its
+// date, the People, Process and Parent pillars (often inherited from an analyst-covered share
+// class), the star rating, the category and its index, and the sustainability rating.
+type FundView struct {
+	Medalist       string `yaml:"medalist,omitempty" json:"medalist,omitempty"`
+	MedalistAsOf   string `yaml:"medalist_as_of,omitempty" json:"medalist_as_of,omitempty"`
+	People         string `yaml:"people,omitempty" json:"people,omitempty"`
+	Process        string `yaml:"process,omitempty" json:"process,omitempty"`
+	Parent         string `yaml:"parent,omitempty" json:"parent,omitempty"`
+	StarRating     int    `yaml:"star_rating,omitempty" json:"star_rating,omitempty"`
+	Category       string `yaml:"category,omitempty" json:"category,omitempty"`
+	CategoryIndex  string `yaml:"category_index,omitempty" json:"category_index,omitempty"`
+	Sustainability string `yaml:"sustainability,omitempty" json:"sustainability,omitempty"`
+}
+
+// IsCovered reports a view a human analyst stands behind (see Covered). A fund rating alone never
+// implies one: most are a model's, so a fund file is covered only when it says covered: true.
 func (h HumanView) IsCovered() bool {
 	if h.Covered != nil {
 		return *h.Covered

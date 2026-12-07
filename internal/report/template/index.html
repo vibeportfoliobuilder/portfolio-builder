@@ -929,6 +929,19 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
     if (rk && rk.gate_why) h += '<p class="xs muted">Index screen missed: ' + esc(rk.gate_why) + ".</p>";
     return h + "</div>";
   }
+  // fundViewBlock is a fund's human view (data/etfs/<T>/human_view.yaml: fund): the Medalist rating
+  // and its pillars, labelled "model" unless an analyst set it (covered: true).
+  function fundViewBlock(hv) {
+    var fv = hv && hv.fund;
+    if (!fv) return '<div class="sub"><h4>Fund analyst view</h4><p class="small muted">' + (hv ? "The research source states no fund rating." : "No human view for this fund: no research connector or human_view.yaml (data gap).") + "</p></div>";
+    var model = hv.covered !== true;
+    return '<div class="sub"><h4>Fund analyst view</h4><dl class="facts">' +
+      fact("Medalist rating", esc(fv.medalist || "–") + " " + chip(model ? "warn" : "info", model ? "model" : "analyst") + (fv.medalist_as_of ? ' <span class="xs muted">' + esc(fv.medalist_as_of) + "</span>" : "")) +
+      fact("People / Process / Parent", [fv.people, fv.process, fv.parent].map(function (x) { return esc(x || "–"); }).join(" / ")) +
+      (fv.star_rating ? fact("Stars", esc(fv.star_rating)) : "") + (fv.category ? fact("Category", esc(fv.category)) : "") +
+      (fv.category_index ? fact("Category index", esc(fv.category_index)) : "") + (fv.sustainability ? fact("Sustainability", esc(fv.sustainability)) : "") + "</dl>" +
+      '<p class="xs muted">' + esc(hv.source || "") + (model ? ": a model's rating, not an analyst's; pillars may be inherited from another share class." : ": an analyst's rating.") + "</p></div>";
+  }
   // bhsText is pb derive's broker_consensus split, "16/5/2 (+13.6 pp buy share vs a year ago)".
   function bhsText(bc) {
     var t = esc(bc.buy) + "/" + esc(bc.hold) + "/" + esc(bc.sell);
@@ -986,6 +999,7 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
     } else {
       h += '<dl class="facts">' + fact("Yield / net", pcNA(get(row, "ret.yield_pct"), whyNA(row, "ret.yield_pct"), 2) + " / " + pc(row.net_yield_pct, 2)) + fact("Domicile · tax", taxLabel(row.withholding, row.country, true)) +
         (fund ? fact("TER", pc(fund.ter_pct, 2)) + fact("Policy", esc(fund.distribution_policy || "–")) + fact("Dividend currency", esc(fund.dividend_currency || "–")) + fact("Benchmark", esc(fund.benchmark || "–")) : "") + "</dl>" +
+        fundViewBlock(hv) +
         '<div class="sub"><h4>Your names inside (over 0.5%)</h4><p class="small">' + favCell(n.favourites) + '</p><p class="xs muted">Liked names (strategy liked_tickers), watchlist and picked stocks, matched to the fund\'s published holdings (pb ep etf: every holding of 0.5% or more where Eulerpool lists them, else its top 15).</p></div>' +
         '<div class="two">' + returnsTable(row) + (fund && (fund.top_holdings || []).length ? '<div class="sub"><h4>Top holdings</h4><ul class="plain">' + fund.top_holdings.map(function (w) { return "<li>" + esc(w.name) + " " + pc(w.pct) + "</li>"; }).join("") + "</ul></div>" : "") + "</div>" +
         (fund ? "" : '<p class="small muted">No broker fund data: no connector sync for this fund yet, so TER, policy and holdings are missing.</p>');
