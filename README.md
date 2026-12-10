@@ -10,9 +10,9 @@ You do not need to be a programmer. You need a computer, an AI coding assistant 
 > input for your own decision. Check every tax figure with a tax adviser.
 
 > **What has been tested:** macOS with Claude Code, and macOS with **Codex** (the data tool, the
-> skills and an analyst as a subagent; a whole run on Codex is not tested yet). Windows, Linux and
-> **Grok Build** should work (the files follow their formats) but are **untested**. Tell us what
-> you find.
+> skills and an analyst as a subagent; a whole run on Codex is not tested yet). Windows, Linux,
+> **Grok Build** and **OpenCode** should work (the files follow their formats) but are
+> **untested**. Tell us what you find.
 
 ## What you get
 
@@ -29,7 +29,8 @@ the AI; and every suggestion is judged against *your* profile and strategy, whic
 ## Set up, step by step (about 20 minutes)
 
 **1. Install an AI coding assistant.** Claude Code is the most tested:
-https://claude.com/claude-code. Codex works too (see step 4). Grok Build is untested.
+https://claude.com/claude-code. Codex works too (see step 4). Grok Build and OpenCode
+(https://opencode.ai) are untested.
 
 **2. Download Vibe Portfolio Builder.** Open the project's **Releases** page on GitHub and download
 the zip for your computer:
@@ -65,6 +66,17 @@ claude
 ```
 With Codex, start it with `codex --enable multi_agent_v2` instead, and say yes when it asks whether
 you trust the folder: Codex runs the analysts as its own subagents only with both.
+
+With OpenCode, type `opencode` instead. Inside it, `/connect` adds **Claude Agent**, which uses your
+Claude plan through Claude Code's login. The folder is set up for it: the conversation runs on
+Sonnet, and each analyst on the model it has in Claude Code (Opus at high effort for the scenarios,
+the chair and the strategist; Sonnet at medium for the others). With another provider, such as an
+Anthropic API key, connect that instead and replace the model names: `"model"` in `opencode.jsonc`
+and the `model:` line in each file in `.opencode/agents/`, using a name `/models` lists. The part
+after `#` is the effort (for Claude Agent `low`, `medium`, `high`, `xhigh` or `max`); leave it out
+for the provider's default. OpenCode runs the analysts as subagents in the background; the
+assistant waits for each one's report. Its `/undo` does not restore files that git ignores, and the
+`data` folder is one of them, so the backup below matters more there.
 
 Then type: **"Set me up."** The assistant will:
 - ask which **language** you want (it talks to you in it);

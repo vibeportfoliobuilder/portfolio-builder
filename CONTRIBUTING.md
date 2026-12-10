@@ -125,13 +125,17 @@ internal/{httpx,cache,store,docfmt,core,dotenv}   transport, raw cache, atomic w
 ```
 
 ## Agents and skills
-- Skills live once in `.agents/skills/` (Codex reads it); `.claude/skills` and `.grok/skills` are
-  links to it. Keep a skill's `name` and `description` frontmatter; name no assistant-specific tool
+- Skills live once in `.agents/skills/` (Codex and OpenCode read it); `.claude/skills` and
+  `.grok/skills` are links to it. Keep a skill's `name` and `description` frontmatter; name no assistant-specific tool
   in a shared skill without saying what to do where it is absent.
 - Analyst subagents are `.claude/agents/*.md`. Codex reads them through `.codex/agents/*.toml`: one
   pointer file per agent (`name` with underscores, `description` copied from the agent's frontmatter,
-  `developer_instructions` naming the `.md` file), with no model or effort so the session's apply. A
-  new or renamed agent needs both files. An assistant without subagents runs each file as a prompt
+  `developer_instructions` naming the `.md` file), with no model or effort so the session's apply.
+  OpenCode reads them through `.opencode/agents/*.md`: the same `description`, `mode: subagent`, no
+  model, `permissions` that leave only the Claude agent's tools (read, glob, grep, edit, shell), and
+  a body naming the `.md` file. A new or renamed agent needs all three files;
+  `agents_doc_test.go` keeps them in step. An assistant without subagents runs each file as a prompt
   of its own, in the order AGENTS.md gives.
+- `opencode.jsonc` mirrors `.claude/settings.json`: change both together.
 - Prompts never hold an investor's personal facts, a country's rates or a broker's prices: those come
   from the profile and the packs.
