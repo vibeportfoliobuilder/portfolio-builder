@@ -1,7 +1,8 @@
 package pbcli
 
 // agents_doc_test.go - the analyst prompts are text, so a few lines are checked as text: each
-// Codex pointer (.codex/agents/*.toml) stays in step with its .claude/agents/*.md, and the agents
+// Codex pointer (.codex/agents/*.toml) and OpenCode pointer (.opencode/agents/*.md) stays in step
+// with its .claude/agents/*.md, and the agents
 // that judge funds read the fund's human view and call a model's rating a model rating.
 
 import (
@@ -15,7 +16,7 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-const agentsDir, codexDir = "../../.claude/agents", "../../.codex/agents"
+const agentsDir, codexDir, openCodeDir = "../../.claude/agents", "../../.codex/agents", "../../.opencode/agents"
 
 func readRepoFile(t *testing.T, p string) string {
 	t.Helper()
@@ -64,7 +65,65 @@ func TestCodexAgentsPointAtTheirPrompts(t *testing.T) {
 	}
 }
 
-// The chair reads the fund's human view, and its Codex twin reads the chair's prompt.
+// Every agent has an OpenCode pointer with the same description, mode subagent, the Claude agent's
+// model through Claude Agent (Opus at high effort, Sonnet at medium), a body naming its .md file,
+// and rules (the last matching one wins) that leave it the Claude agent's tools only.
+func TestOpenCodeAgentsPointAtTheirPrompts(t *testing.T) {
+	mds, _ := filepath.Glob(filepath.Join(agentsDir, "*.md"))
+	if len(mds) == 0 {
+		t.Fatal("no agent prompts found")
+	}
+	type rule struct{ Action, Resource, Effect string }
+	effect := func(rules []rule, action string) string {
+		got := ""
+		for _, r := range rules {
+			if (r.Action == "*" || r.Action == action) && r.Resource == "*" {
+				got = r.Effect
+			}
+		}
+		return got
+	}
+	want := map[string]string{"read": "allow", "glob": "allow", "grep": "allow", "edit": "allow", "shell": "allow",
+		"subagent": "deny", "webfetch": "deny", "websearch": "deny", "question": "deny", "browser": "deny"}
+	effort := map[string]string{"opus": "high", "sonnet": "medium"}
+	for _, md := range mds {
+		base := strings.TrimSuffix(filepath.Base(md), ".md")
+		var front, oc struct {
+			Description string
+			Mode        string
+			Model       string
+			Permissions []rule
+		}
+		if parts := strings.SplitN(readRepoFile(t, md), "---", 3); len(parts) < 3 || yaml.Unmarshal([]byte(parts[1]), &front) != nil {
+			t.Fatalf("%s: no frontmatter", md)
+		}
+		parts := strings.SplitN(readRepoFile(t, filepath.Join(openCodeDir, base+".md")), "---", 3)
+		if len(parts) < 3 || yaml.Unmarshal([]byte(parts[1]), &oc) != nil {
+			t.Fatalf("%s: no frontmatter in the OpenCode pointer", base)
+		}
+		if oc.Description != front.Description {
+			t.Errorf("%s: OpenCode description differs from the prompt's frontmatter", base)
+		}
+		if oc.Mode != "subagent" {
+			t.Errorf("%s: OpenCode mode %q, want subagent", base, oc.Mode)
+		}
+		if e, ok := effort[front.Model]; !ok {
+			t.Errorf("%s: Claude model %q has no OpenCode effort", base, front.Model)
+		} else if w := "claude-agent/" + front.Model + "#" + e; oc.Model != w {
+			t.Errorf("%s: OpenCode model %q, want %q", base, oc.Model, w)
+		}
+		if !strings.Contains(parts[2], ".claude/agents/"+base+".md") {
+			t.Errorf("%s: OpenCode body does not name .claude/agents/%s.md", base, base)
+		}
+		for action, w := range want {
+			if got := effect(oc.Permissions, action); got != w {
+				t.Errorf("%s: OpenCode %s is %q, want %q", base, action, got, w)
+			}
+		}
+	}
+}
+
+// The chair reads the fund's human view, and its Codex and OpenCode twins read the chair's prompt.
 func TestChairNamesTheFundsHumanView(t *testing.T) {
 	const line = "data/etfs/<T>/human_view.yaml"
 	if !strings.Contains(readRepoFile(t, filepath.Join(agentsDir, "committee-chair.md")), line) {
@@ -72,6 +131,9 @@ func TestChairNamesTheFundsHumanView(t *testing.T) {
 	}
 	if !strings.Contains(readRepoFile(t, filepath.Join(codexDir, "committee-chair.toml")), ".claude/agents/committee-chair.md") {
 		t.Error("committee-chair.toml does not point at committee-chair.md")
+	}
+	if !strings.Contains(readRepoFile(t, filepath.Join(openCodeDir, "committee-chair.md")), ".claude/agents/committee-chair.md") {
+		t.Error("the OpenCode committee-chair.md does not point at .claude/agents/committee-chair.md")
 	}
 }
 
