@@ -12,9 +12,13 @@ fee rule is only as good as this file.
 - **Prices come from the broker's own published price list or fee page**, cited with the date in
   `sources`. Never from a forum, a comparison site alone, or memory.
 - A market the broker does not offer is `offered: false`, never left at zero.
-- A connector reads the investor's account **only through their own logged-in browser, read-only**:
+- A connector reads the investor's account **only through their own logged-in browser, read-only**
+  (Claude in Chrome in Claude Code; in another assistant, a browser MCP the investor installs that
+  attaches to their own Chrome, for example Playwright MCP with its browser extension):
   never type, store or print credentials, tokens or cookies; never spoof a User-Agent or bypass a bot
-  check; stop and ask the investor to log in when a session is missing.
+  check; stop and ask the investor to log in when a session is missing. With Playwright MCP, keep
+  `browser_run_code_unsafe` (arbitrary code) and `browser_network_request` (request headers, so
+  cookies) denied.
 - Write in English, whatever language the investor reads.
 
 ## Steps: the broker pack
