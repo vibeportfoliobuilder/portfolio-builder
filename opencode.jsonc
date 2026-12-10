@@ -1,0 +1,20 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // The conversation's model: Sonnet through Claude Agent (a Claude plan, through Claude Code's
+  // login) at medium effort; the analysts' models are in .opencode/agents/. README step 4 says how
+  // to use another provider.
+  "model": "claude-agent/sonnet#medium",
+  // The same rules as .claude/settings.json. OpenCode allows every tool by default and Claude Code
+  // asks, so shell commands and edits ask here too, except the data tool, the build and data/.
+  // Reading needs no rule: OpenCode allows it, and asks for .env files on its own.
+  // Rules are read in order and the last matching one wins.
+  "permissions": [
+    { "action": "shell", "resource": "*", "effect": "ask" },
+    { "action": "shell", "resource": "./pb *", "effect": "allow" },
+    { "action": "shell", "resource": "make build", "effect": "allow" },
+    { "action": "shell", "resource": "make test", "effect": "allow" },
+    { "action": "shell", "resource": "make test-live", "effect": "allow" },
+    { "action": "edit", "resource": "*", "effect": "ask" },
+    { "action": "edit", "resource": "data/**", "effect": "allow" }
+  ]
+}
