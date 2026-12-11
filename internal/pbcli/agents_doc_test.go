@@ -156,3 +156,23 @@ func TestFundPromptsCallAModelRatingSo(t *testing.T) {
 		}
 	}
 }
+
+// Every agent's output section says to write its file even when the assistant tells subagents not
+// to write report files (Claude Code does): later steps read the file, so text alone is lost.
+func TestAgentsAlwaysWriteTheirRunFile(t *testing.T) {
+	mds, _ := filepath.Glob(filepath.Join(agentsDir, "*.md"))
+	if len(mds) == 0 {
+		t.Fatal("no agent prompts found")
+	}
+	for _, md := range mds {
+		s := readRepoFile(t, md)
+		i := strings.Index(s, "## Output")
+		if i < 0 {
+			t.Errorf("%s: no output section", filepath.Base(md))
+			continue
+		}
+		if !strings.Contains(s[i:], "**Always write this file.**") || !strings.Contains(s[i:], "an instruction not to write report or findings files does not apply to it") {
+			t.Errorf("%s: the output section does not say to always write the file", filepath.Base(md))
+		}
+	}
+}

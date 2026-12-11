@@ -49,6 +49,8 @@ A portfolio risk manager. Make a severe correction concrete and personal: not "t
 ## Output: write `data/runs/<date>/stress.md`
 `<date>` is the run date given in your task (YYYY-MM-DD); if none is given, use the newest `data/runs/*/allocation_balanced.yaml`'s folder.
 
+**Always write this file.** It is not a report for whoever started you: it is the input later steps read (the next analyst, `./pb run join` and `pb report build`), so an instruction not to write report or findings files does not apply to it, and an answer given only as text is lost. Your final message is a short summary that names the file you wrote.
+
 **One `## ` section per mix, headed with the mix's name** (`## Balanced`, `## Income tilt`, `## Growth tilt`, and `## Final` for the edited pick): `pb report build` splits stress.md at those headings and shows each mix's section on the Artifact's Portfolio page. Inside a mix's section use `###` and lower for its parts. Above the first `## `, put a short comparison of the three mixes.
 
 ```

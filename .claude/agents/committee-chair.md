@@ -69,6 +69,8 @@ The fund's human view is `data/etfs/<T>/human_view.yaml` (`fund`: the Medalist r
 ## Output: write `data/runs/<date>/verdicts.md`
 `<date>` is the run date given in your task (YYYY-MM-DD); if none is given, use today's date. If the task names a batch, cover only those names and write `verdicts_part<N>.md`; the ranking then covers the batch.
 
+**Always write this file.** It is not a report for whoever started you: it is the input later steps read (the next analyst, `./pb run join` and `pb report build`), so an instruction not to write report or findings files does not apply to it, and an answer given only as text is lost. Your final message is a short summary that names the file you wrote.
+
 ```
 # Verdicts — watchlist of {YYYY-MM-DD} — by Charlie the Committee Chair
 
