@@ -32,6 +32,8 @@ type env struct {
 	// keepWatchlist makes pb ly import read its names from data/watchlist.yaml.
 	keepWatchlist bool
 	importDir     string
+	// ep are the caps on Eulerpool requests (pb ep's persistent flags, pb screen enrich's own).
+	ep epLimits
 }
 
 // NewRoot builds the pb command tree writing to out.

@@ -39,7 +39,7 @@ type Benchmark struct {
 }
 
 func epReturnsCmd(e *env) *cobra.Command {
-	var watch, screen bool
+	var watch, screen, estimate bool
 	var run, bench string
 	c := &cobra.Command{
 		Use:   "returns <TICKER|ISIN|TICKER=ISIN ...> | --watchlist | --screen [--run D]",
@@ -65,14 +65,20 @@ Examples:
 			if !watch && !screen && len(args) == 0 {
 				return fmt.Errorf("name tickers, or pass --watchlist or --screen")
 			}
-			cl, err := epClient()
+			cl, err := e.epClient()
 			if err != nil {
 				return err
 			}
+			cl.Estimate = estimate
 			ctx := cmd.Context()
 			out := map[string]any{}
+			limited := false
 			if b, err := e.fetchBenchmark(ctx, cl, bench); err != nil {
 				out["benchmark_error"] = err.Error()
+				if eulerpool.Limited(err) {
+					limited = true
+					out["benchmark_error"], _ = e.keptNote(err, "benchmark.yaml")
+				}
 			} else {
 				out["benchmark"] = b
 			}
@@ -81,7 +87,11 @@ Examples:
 				if err != nil {
 					return err
 				}
-				out["names"] = e.namesReturns(ctx, cl, ts)
+				res := e.namesReturns(ctx, cl, ts)
+				for _, r := range res {
+					limited = limited || r.Kept != "" || r.limited
+				}
+				out["names"] = res
 			}
 			if screen {
 				r := cmp.Or(run, e.latestRun())
@@ -89,16 +99,25 @@ Examples:
 				if err != nil {
 					return err
 				}
+				if res["eulerpool_rate_limited"] != nil {
+					limited = true
+				}
 				out["screen"] = res
 			}
-			out["requests"] = cl.Requests()
-			return e.printJSON(out)
+			if estimate {
+				return e.printJSON(estimateReport(cl))
+			}
+			if limited {
+				out["rate_limited"] = true
+			}
+			return e.printJSON(epTally(cl, out))
 		},
 	}
 	c.Flags().BoolVar(&watch, "watchlist", false, "every name in data/watchlist.yaml")
 	c.Flags().BoolVar(&screen, "screen", false, "every candidate in the run's screen.yaml")
 	c.Flags().StringVar(&run, "run", "", "run date for --screen (default: the newest run)")
 	c.Flags().StringVar(&bench, "benchmark", DefaultBenchmark, "benchmark ISIN for beta (an ETF or a stock)")
+	c.Flags().BoolVar(&estimate, "estimate", false, "count the requests this would make (cache misses); nothing is asked or written")
 	return c
 }
 
@@ -181,6 +200,9 @@ type returnsResult struct {
 	File    string `json:"file,omitempty"`
 	Listing string `json:"listing,omitempty"`
 	Error   string `json:"error,omitempty"`
+	// Kept is the returns.yaml a plan limit left as it was.
+	Kept    string `json:"kept,omitempty"`
+	limited bool
 }
 
 // pool runs f over n jobs, four at a time.
@@ -245,14 +267,22 @@ func (e *env) namesReturns(ctx context.Context, cl *eulerpool.Client, ts []targe
 			}
 			f, err = stockReturns(ctx, cl, t.ID, stockScale(cur, mic, ex), now)
 		}
-		if err != nil {
-			r.Error = err.Error()
-			res[i] = r
-			return
-		}
 		dir := "stocks"
 		if r.Kind == kindETF {
 			dir = "etfs"
+		}
+		if cl.Estimate {
+			res[i] = r
+			return
+		}
+		if err != nil {
+			r.Error = err.Error()
+			if eulerpool.Limited(err) {
+				r.limited = true
+				r.Error, r.Kept = e.keptNote(err, dir, t.Ticker, "returns.yaml")
+			}
+			res[i] = r
+			return
 		}
 		r.File, err = e.writeYAML(f, dir, t.Ticker, "returns.yaml")
 		if err != nil {
@@ -275,13 +305,20 @@ func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run strin
 	}
 	now := e.now().UTC()
 	var mu sync.Mutex
-	var errs []string
+	var errs, limited []string
 	fail := func(t string, err error) {
 		mu.Lock()
 		defer mu.Unlock()
 		why := err.Error()
-		if errors.Is(err, eulerpool.ErrNotFound) {
+		switch {
+		case errors.Is(err, eulerpool.ErrNotFound):
 			why = "not covered by Eulerpool"
+		case eulerpool.Limited(err):
+			// The candidate's returns block from before stays as it was.
+			why = eulerpool.LimitHeadline(err) + "; kept the returns block as it was"
+			limited = append(limited, t)
+		case errors.Is(err, eulerpool.ErrEstimated):
+			return
 		}
 		errs = append(errs, t+": "+why)
 	}
@@ -345,13 +382,21 @@ func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run strin
 			c.Returns = &cp
 		}
 	}
+	if cl.Estimate {
+		return map[string]any{}, nil
+	}
 	fillScreenTax(&doc)
 	p, err := e.writeYAML(doc, "runs", run, "screen.yaml")
 	if err != nil {
 		return nil, err
 	}
 	sort.Strings(errs)
-	return map[string]any{"file": p, "stocks": len(doc.Stocks), "funds": len(doc.Funds), "fund_isins": len(isins), "errors": errs}, nil
+	out := map[string]any{"file": p, "stocks": len(doc.Stocks), "funds": len(doc.Funds), "fund_isins": len(isins), "errors": errs}
+	if len(limited) > 0 {
+		sort.Strings(limited)
+		out["eulerpool_rate_limited"] = limited
+	}
+	return out, nil
 }
 
 // addStableGroups adds Stable Payer (stable_payer_years with no cut) and Stable Grower
@@ -411,10 +456,15 @@ func (e *env) fetchBenchmark(ctx context.Context, cl *eulerpool.Client, isin str
 		for _, c := range s.Closes {
 			b.MonthlyCloses[c.Month] = c.Close
 		}
+	} else if eulerpool.Limited(err) || errors.Is(err, eulerpool.ErrEstimated) {
+		// A limit is not a sign the benchmark is a stock; benchmark.yaml stays as it was.
+		return nil, err
 	} else if s, err2 := cl.StockSeries(ctx, isin, 1); err2 == nil {
 		for _, c := range s.Closes {
 			b.MonthlyCloses[c.Month] = c.Close
 		}
+	} else if eulerpool.Limited(err2) {
+		return nil, err2
 	} else {
 		return nil, fmt.Errorf("benchmark %s: etf quotes: %v; prices: %v", isin, err, err2)
 	}

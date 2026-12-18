@@ -304,13 +304,16 @@ func (s *fetchState) finishVendorGaps() {
 	s.gap("eulerpool (vendor-wide, full text in data/%s): %s", VendorGapsFile, strings.Join(short, "; "))
 }
 
-// soft records a failed route as a gap; only a refused key or a cancelled run stops Fetch.
+// soft records a failed route as a gap. A refused key, a cancelled run or a plan limit (a 429, the
+// run's budget) stops Fetch instead: a document cut short by a limit is not written over a good one.
 func (s *fetchState) soft(ctx context.Context, what string, err error) bool {
 	if err == nil {
 		return true
 	}
 	switch {
-	case errors.Is(err, ErrUnauthorized) || ctx.Err() != nil:
+	case errors.Is(err, ErrEstimated):
+		// An estimate counts the route and builds nothing.
+	case errors.Is(err, ErrUnauthorized) || Limited(err) || ctx.Err() != nil:
 		if s.fatal == nil {
 			s.fatal = err
 		}
@@ -330,6 +333,11 @@ func (s *fetchState) gap(format string, a ...any) {
 func (c *Client) Fetch(ctx context.Context, id string) (*Dossier, error) {
 	now := c.now().UTC()
 	prof, err := c.Profile(ctx, id)
+	if errors.Is(err, ErrEstimated) {
+		// An estimate goes on without the profile; the routes that hang on its country count as a
+		// US name's (fund ownership and Form 4), so the estimate errs high, never low.
+		prof, err = Profile{Country: "US"}, nil
+	}
 	if errors.Is(err, ErrNotFound) {
 		return nil, fmt.Errorf("%w: %s is not covered by equity/profile (no preferred shares; ETFs go through ETF)", ErrNotFound, id)
 	}
@@ -345,6 +353,9 @@ func (c *Client) Fetch(ctx context.Context, id string) (*Dossier, error) {
 
 	ov, err := c.Overview(ctx, isin)
 	s.soft(ctx, "overview (ticker, price)", err)
+	if errors.Is(err, ErrEstimated) {
+		ov.Ticker = isin // the dividend-safety route needs a ticker to be counted
+	}
 	d.Ticker = ov.Ticker
 	d.Identity.AAQS = ov.AAQS.Ptr()
 	scale := 1.0
@@ -690,6 +701,14 @@ func (c *Client) fetchAnalyst(ctx context.Context, s *fetchState, isin, country 
 func (c *Client) fetchDividends(ctx context.Context, s *fetchState, isin, ticker string, now time.Time) {
 	pays, err := c.Dividends(ctx, isin)
 	s.soft(ctx, "dividend ledger", err)
+	if errors.Is(err, ErrEstimated) {
+		// The routes after the ledger are counted as a payer's.
+		_, _ = c.DividendsByFY(ctx, isin)
+		if ticker != "" {
+			_, _ = c.DividendSafety(ctx, ticker)
+		}
+		return
+	}
 	var ledger []Dividend
 	for _, p := range pays {
 		if p.Amount.OK && p.Amount.V > 0 && p.ExDate != "" {

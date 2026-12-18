@@ -6,6 +6,7 @@ package eulerpool
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 )
 
@@ -32,6 +33,10 @@ type ETFFacts struct {
 // Facts reads a fund's profile and holdings; a missing holdings list is not an error.
 func (c *Client) Facts(ctx context.Context, isin string) (ETFFacts, error) {
 	p, err := c.ETFProfile(ctx, isin)
+	if errors.Is(err, ErrEstimated) {
+		_, _ = c.ETFHoldings(ctx, isin) // counted too
+		return ETFFacts{}, err
+	}
 	if err != nil {
 		return ETFFacts{}, err
 	}
@@ -40,8 +45,12 @@ func (c *Client) Facts(ctx context.Context, isin string) (ETFFacts, error) {
 		f.AUMMillions = round(ptr(p.AUM.V/1e6), 1)
 	}
 	hs, err := c.ETFHoldings(ctx, isin)
-	if err == nil {
+	switch {
+	case err == nil:
 		f.Holdings = holdingsOver(hs, MinLookThroughPct)
+	case fatal(ctx, err) || errors.Is(err, ErrEstimated):
+		// Facts without their holdings would clear the holdings already on file.
+		return ETFFacts{}, err
 	}
 	return f, nil
 }

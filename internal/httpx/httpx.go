@@ -131,6 +131,12 @@ type retryPolicy struct {
 	// also are the statuses this caller added to fetchRetryStatus, a slice
 	// rather than a set because it holds one entry in the only use there is.
 	also []int
+	// stop names a refusal that is "not this month" rather than "not now": it
+	// is handed back at once, as retrying it only spends what is used up.
+	stop func(*http.Response) bool
+	// before runs ahead of every attempt, retries included; an error ends the
+	// call there, which is how a caller counts attempts and holds a budget.
+	before func() error
 }
 
 // retry reports whether this status is worth asking again about on this call.
@@ -142,6 +148,25 @@ func (p retryPolicy) retry(code int) bool {
 // see Option for why this is asked for rather than assumed.
 func RetryAlso(status ...int) Option {
 	return func(p *retryPolicy) { p.also = append(p.also, status...) }
+}
+
+// StopWhen names responses that are never retried, whatever their status: a
+// vendor's monthly quota refusal is a 429 that no backoff inside a run can cure.
+func StopWhen(f func(*http.Response) bool) Option {
+	return func(p *retryPolicy) { p.stop = f }
+}
+
+// BeforeAttempt runs f before every attempt, retries included; when f errs the
+// call ends with that error and no request is sent.
+func BeforeAttempt(f func() error) Option {
+	return func(p *retryPolicy) { p.before = f }
+}
+
+// RetryAfterTooLong reports a Retry-After further off than a run waits for
+// (fetchRetryAfterMax): the origin is saying "later", not "in a moment".
+func RetryAfterTooLong(resp *http.Response) bool {
+	_, ok := retryAfter(resp, 0)
+	return !ok
 }
 
 // IsGone reports the two statuses that mean an address is no longer an address, 404
@@ -187,6 +212,11 @@ func Do(ctx context.Context, hc *http.Client, pacer *Pacer, backoff []time.Durat
 		if pacer != nil && !pacer.Wait(ctx, req.URL.Host) {
 			return nil, attempt + 1, ctx.Err()
 		}
+		if policy.before != nil {
+			if err := policy.before(); err != nil {
+				return nil, attempt + 1, err
+			}
+		}
 		resp, err := hc.Do(req)
 
 		last := attempt >= len(backoff)
@@ -197,6 +227,8 @@ func Do(ctx context.Context, hc *http.Client, pacer *Pacer, backoff []time.Durat
 			if last {
 				return nil, attempt + 1, err
 			}
+		case policy.stop != nil && policy.stop(resp):
+			return resp, attempt + 1, nil
 		case policy.retry(resp.StatusCode) || Challenged(resp):
 			if last {
 				return resp, attempt + 1, nil

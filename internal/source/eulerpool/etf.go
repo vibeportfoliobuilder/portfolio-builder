@@ -136,8 +136,12 @@ type Line struct{ Symbol, Currency string }
 func (c *Client) lineProfile(ctx context.Context, isin string, line Line) (p ETFProfile, quoteID, quoteCcy, note string, err error) {
 	if line.Symbol != "" {
 		lp, lerr := c.ETFProfile(ctx, line.Symbol)
-		if errors.Is(lerr, ErrUnauthorized) {
+		if errors.Is(lerr, ErrUnauthorized) || Limited(lerr) || ctx.Err() != nil {
 			return lp, "", "", "", lerr
+		}
+		if errors.Is(lerr, ErrEstimated) {
+			// The line's profile is counted; its quotes follow on the same symbol.
+			return lp, line.Symbol, line.Currency, "", nil
 		}
 		if lerr == nil && (lp.ISIN == "" || strings.EqualFold(lp.ISIN, isin)) {
 			ccy := cmp.Or(strings.ToUpper(line.Currency), lp.Currency)
@@ -148,7 +152,9 @@ func (c *Client) lineProfile(ctx context.Context, isin string, line Line) (p ETF
 			return lp, line.Symbol, ccy, note, nil
 		}
 	}
-	if p, err = c.ETFProfile(ctx, isin); err != nil {
+	if p, err = c.ETFProfile(ctx, isin); errors.Is(err, ErrEstimated) {
+		return p, isin, "", "", nil
+	} else if err != nil {
 		return p, "", "", "", err
 	}
 	note = fmt.Sprintf("eulerpool: the ISIN resolved to listing %s in %s, which may not be the line you trade", p.Symbol, p.Currency)

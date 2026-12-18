@@ -4,6 +4,7 @@ package eulerpool
 // whole dividend ledger, without the ~20-request dossier. 3 requests per stock, 2 per fund.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -39,6 +40,12 @@ func (c *Client) StockSeries(ctx context.Context, isin string, scale float64) (*
 	today := now.Truncate(24 * time.Hour)
 	out := &StockSeries{ISIN: isin, DividendCAGR: map[string]*float64{}}
 	o, err := c.OHLCV(ctx, isin, today.AddDate(-priceYears, 0, 0), today.Add(24*time.Hour))
+	if c.Estimate {
+		// Each route below is counted whatever the one before it answered.
+		_, _ = c.Dividends(ctx, isin)
+		_, _ = c.DividendsByFY(ctx, isin)
+		return nil, cmp.Or(err, ErrEstimated)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +67,7 @@ func (c *Client) StockSeries(ctx context.Context, isin string, scale float64) (*
 	case errors.Is(err, ErrNotFound):
 		out.Gaps = append(out.Gaps, "eulerpool: no dividend ledger (http 404)")
 	case err != nil:
-		if errors.Is(err, ErrUnauthorized) || ctx.Err() != nil {
+		if fatal(ctx, err) {
 			return nil, err
 		}
 		out.Gaps = append(out.Gaps, "eulerpool: dividend ledger failed: "+err.Error())
@@ -85,7 +92,7 @@ func (c *Client) StockSeries(ctx context.Context, isin string, scale float64) (*
 	}
 	fy, err := c.DividendsByFY(ctx, isin)
 	if err != nil {
-		if errors.Is(err, ErrUnauthorized) || ctx.Err() != nil {
+		if fatal(ctx, err) {
 			return nil, err
 		}
 		out.Gaps = append(out.Gaps, "eulerpool: dividends by fiscal year failed: "+err.Error())
@@ -108,6 +115,12 @@ func (c *Client) StockSeries(ctx context.Context, isin string, scale float64) (*
 	out.DividendCAGR = map[string]*float64{"1y": h.CAGR1y, "3y": h.CAGR3y, "5y": h.CAGR5y, "10y": h.CAGR10y}
 	out.NoCutYears, out.IncreaseYears = h.NoCutYears, h.IncreaseStreakYears
 	return out, nil
+}
+
+// fatal reports an error that ends a series rather than leaving a gap in it: a refused key, a plan
+// limit or a cancelled run.
+func fatal(ctx context.Context, err error) bool {
+	return errors.Is(err, ErrUnauthorized) || Limited(err) || ctx.Err() != nil
 }
 
 // ETFSeries is one fund listing's monthly closes, as the vendor resolves the ISIN.

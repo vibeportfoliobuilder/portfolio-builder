@@ -56,17 +56,25 @@ func (f Feeds) Walk(ctx context.Context, brokerID string, symbol string, pages i
 		}
 		rows = append(rows, got...)
 	}
+	var limited error
 	if f.Eulerpool != nil {
 		tried++
 		got, err := f.walkEulerpool(ctx, symbol)
 		if err != nil {
 			failed++
 			notes = append(notes, "eulerpool: the company-news route could not be read ("+err.Error()+")")
+			if eulerpool.Limited(err) {
+				limited = err
+			}
 		}
 		rows = append(rows, got...)
 	}
 	if tried == 0 {
 		return nil, notes, nil
+	}
+	if limited != nil && len(rows) == 0 {
+		// A quota refusal is not an empty feed: say so rather than "no news".
+		return nil, notes, fmt.Errorf("livetool: the news was not read, Eulerpool refused for its request quota (a plan limit, not an empty feed): %w", limited)
 	}
 	if failed == tried {
 		return nil, notes, fmt.Errorf("livetool: every news feed failed: %s", notes[0])

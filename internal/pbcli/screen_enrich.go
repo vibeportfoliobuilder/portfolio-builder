@@ -22,7 +22,7 @@ import (
 
 func screenEnrichCmd(e *env) *cobra.Command {
 	var run, brokerDir string
-	var noEP bool
+	var noEP, estimate bool
 	c := &cobra.Command{
 		Use:   "enrich [--run D] [--broker DIR] [--no-eulerpool]",
 		Short: "Add fund yield/TER/policy/AUM/holdings and stock industries to the run's screen.yaml",
@@ -57,12 +57,27 @@ Example:
 				}
 				rep["broker_rows"] = n
 			}
-			if !noEP {
-				cl, err := epClient()
+			if estimate {
+				cl, err := e.epClient()
 				if err != nil {
 					return err
 				}
-				rep["eulerpool_errors"] = enrichFromEulerpool(cmd.Context(), cl, &doc)
+				cl.Estimate = true
+				enrichFromEulerpool(cmd.Context(), cl, &doc)
+				return e.printJSON(estimateReport(cl))
+			}
+			if !noEP {
+				cl, err := e.epClient()
+				if err != nil {
+					return err
+				}
+				errs, limited := enrichFromEulerpoolLimited(cmd.Context(), cl, &doc)
+				rep["eulerpool_errors"] = errs
+				if len(limited) > 0 {
+					rep["eulerpool_rate_limited"] = limited
+					rep["rate_limited"] = true
+				}
+				epTally(cl, rep)
 			}
 			p, err := e.writeYAML(doc, "runs", r, "screen.yaml")
 			if err != nil {
@@ -75,6 +90,8 @@ Example:
 	c.Flags().StringVar(&run, "run", "", "run date (default today)")
 	c.Flags().StringVar(&brokerDir, "broker", "", "folder with the broker screener pages a connector saved")
 	c.Flags().BoolVar(&noEP, "no-eulerpool", false, "skip the Eulerpool requests")
+	c.Flags().BoolVar(&estimate, "estimate", false, "count the Eulerpool requests this would make (cache misses); nothing is asked or written")
+	addEPLimitFlags(c.Flags(), &e.ep)
 	return c
 }
 
@@ -96,16 +113,34 @@ const NotCoveredFlag = "not covered by Eulerpool: no vendor financials, dividend
 
 // enrichFromEulerpool adds TER, AUM and holdings to funds, and the industry to stocks.
 func enrichFromEulerpool(ctx context.Context, cl *eulerpool.Client, doc *ScreenDoc) []string {
+	errs, _ := enrichFromEulerpoolLimited(ctx, cl, doc)
+	return errs
+}
+
+// enrichFromEulerpoolLimited is enrichFromEulerpool that also lists the ISINs a plan limit (a 429,
+// the run's budget) left as they were: a limited answer never clears a field.
+func enrichFromEulerpoolLimited(ctx context.Context, cl *eulerpool.Client, doc *ScreenDoc) (errs, limited []string) {
 	var mu sync.Mutex
-	var errs []string
 	fail := func(t string, err error) {
 		mu.Lock()
 		defer mu.Unlock()
 		why := err.Error()
-		if errors.Is(err, eulerpool.ErrNotFound) {
+		switch {
+		case errors.Is(err, eulerpool.ErrNotFound):
 			why = "not covered by Eulerpool"
+		case errors.Is(err, eulerpool.ErrEstimated):
+			return
+		case eulerpool.Limited(err):
+			why = eulerpool.LimitHeadline(err) + "; left as it was"
 		}
 		errs = append(errs, t+": "+why)
+	}
+	limit := func(isin string, err error) {
+		if eulerpool.Limited(err) {
+			mu.Lock()
+			limited = append(limited, isin)
+			mu.Unlock()
+		}
 	}
 	facts := map[string]*eulerpool.ETFFacts{}
 	var isins []string
@@ -120,6 +155,7 @@ func enrichFromEulerpool(ctx context.Context, cl *eulerpool.Client, doc *ScreenD
 		x, err := cl.Facts(ctx, isins[i])
 		if err != nil {
 			fail(isins[i], err)
+			limit(isins[i], err)
 			return
 		}
 		mu.Lock()
@@ -146,6 +182,7 @@ func enrichFromEulerpool(ctx context.Context, cl *eulerpool.Client, doc *ScreenD
 		p, err := cl.Profile(ctx, c.ISIN)
 		if err != nil {
 			fail(c.Ticker, err)
+			limit(c.ISIN, err)
 			if errors.Is(err, eulerpool.ErrNotFound) {
 				// Shown on the Screen page: picking it means no vendor financials downstream.
 				mu.Lock()
@@ -157,7 +194,8 @@ func enrichFromEulerpool(ctx context.Context, cl *eulerpool.Client, doc *ScreenD
 		c.Industry = cmp.Or(p.Industry, p.Sector)
 	})
 	sort.Strings(errs)
-	return errs
+	sort.Strings(limited)
+	return errs, limited
 }
 
 func factsOf(c *FundCandidate) *FundFacts {

@@ -22,22 +22,27 @@ func epCmd(e *env) *cobra.Command {
 		Long: `Eulerpool supplies statements, dividends, ratios, estimates, ownership, insiders, prices,
 ETF profiles and holdings, and macro data. Raw responses are cached outside the repository at
 os.UserCacheDir()/pb/eulerpool (200 MB cap, 30-day prune). Pass ISINs where you can: the
-vendor's tickers carry suffixes (VOD.L, VOW3.DE). A name may be given as TICKER=ISIN.`,
-	}
-	c.AddCommand(epFetchCmd(e), epETFCmd(e), epMacroCmd(e), epNewsCmd(e), epReturnsCmd(e))
-	return c
-}
+vendor's tickers carry suffixes (VOD.L, VOW3.DE). A name may be given as TICKER=ISIN.
 
-// epClient builds the Eulerpool client with its disk cache.
-func epClient() (*eulerpool.Client, error) {
-	c, err := eulerpool.NewClient()
-	if err != nil {
-		return nil, err
+The request quota. Eulerpool's Free plan has a monthly quota (1,000 requests in 2026-12; the vendor's
+headers state the current limit) and answers 429 once it is used up; failed calls and cache hits do
+not count. A cold run is about 20 requests per stock (fetch), 5-6 per fund (etf), 7-9 for macro, 1 per
+name for news, 3 per stock and 2 per fund for returns, and about 300 for the screen (returns --screen,
+screen enrich). Every command reports "requests" and the vendor's "quota" (limit, remaining, reset,
+window, as_of: the X-RateLimit headers, which the API enforces; the account portal may count
+differently). pb ep quota prints the last one for free.
+  --max-requests N  network requests this run may make, retries included (env PB_EP_MAX_REQUESTS)
+  --reserve N       stop once the last known remaining quota is at or below N (default 50)
+  --estimate        (fetch, etf, returns) count the requests a run would make; nothing is asked or written
+A 429, or a cap reached, never overwrites a file: the name's previous file stays as it was, its line
+says "kept the file from <as_of>" under "kept", and the report says "rate_limited": true. Once the
+month's quota is used up nothing more is asked in that run. Successful answers stay cached (7 days
+for fundamentals), so the next run after the reset asks only for what is missing.
+Requests are paced 220 ms apart (the Free plan allows 5 a second); EULERPOOL_PACE_MS overrides it.`,
 	}
-	if d, err := eulerpool.DefaultCacheDir(); err == nil {
-		c.Cache = eulerpool.NewDiskCache(d)
-	}
-	return c, nil
+	addEPLimitFlags(c.PersistentFlags(), &e.ep)
+	c.AddCommand(epFetchCmd(e), epETFCmd(e), epMacroCmd(e), epNewsCmd(e), epReturnsCmd(e), epQuotaCmd(e))
+	return c
 }
 
 // fetchResult is one name's line in a fetch report.
@@ -47,6 +52,29 @@ type fetchResult struct {
 	File   string `yaml:"file,omitempty" json:"file,omitempty"`
 	Gaps   int    `yaml:"data_gaps,omitempty" json:"data_gaps,omitempty"`
 	Error  string `yaml:"error,omitempty" json:"error,omitempty"`
+	// Kept is the file a plan limit (a 429, the run's budget) left as it was.
+	Kept string `yaml:"kept,omitempty" json:"kept,omitempty"`
+	// limited marks a result a plan limit cut short.
+	limited bool
+}
+
+// limitedAny reports whether a plan limit cut any result short.
+func limitedAny(res []fetchResult) bool {
+	for _, r := range res {
+		if r.limited {
+			return true
+		}
+	}
+	return false
+}
+
+// fetchReport is the JSON of a fetch: the results, "rate_limited" when a limit cut one short, and the tally.
+func fetchReport(cl *eulerpool.Client, res []fetchResult) map[string]any {
+	out := map[string]any{"results": res}
+	if limitedAny(res) {
+		out["rate_limited"] = true
+	}
+	return epTally(cl, out)
 }
 
 // parallel runs f over targets, four at a time, keeping the input order.
@@ -68,7 +96,7 @@ func parallel(ts []target, f func(target) fetchResult) []fetchResult {
 }
 
 func epFetchCmd(e *env) *cobra.Command {
-	var watch bool
+	var watch, estimate bool
 	c := &cobra.Command{
 		Use:   "fetch <TICKER|ISIN|TICKER=ISIN ...> | --watchlist",
 		Short: "Fetch the Eulerpool dossier of stocks into data/stocks/<T>/financial_data.yaml",
@@ -84,17 +112,25 @@ Examples:
 			if err != nil {
 				return err
 			}
-			cl, err := epClient()
+			cl, err := e.epClient()
 			if err != nil {
 				return err
 			}
+			cl.Estimate = estimate
 			res := parallel(ts, func(t target) fetchResult {
 				r := fetchResult{Ticker: t.Ticker, ID: t.ID}
 				d, err := cl.Fetch(cmd.Context(), t.ID)
+				if estimate {
+					return r
+				}
 				if err != nil {
 					r.Error = err.Error()
-					if errors.Is(err, eulerpool.ErrNotFound) {
+					switch {
+					case errors.Is(err, eulerpool.ErrNotFound):
 						r.Error = "not covered by Eulerpool: " + err.Error()
+					case eulerpool.Limited(err):
+						r.limited = true
+						r.Error, r.Kept = e.keptNote(err, "stocks", t.Ticker, "financial_data.yaml")
 					}
 					return r
 				}
@@ -105,18 +141,22 @@ Examples:
 				}
 				return r
 			})
+			if estimate {
+				return e.printJSON(estimateReport(cl))
+			}
 			if err := e.writeVendorGaps(res); err != nil {
 				return err
 			}
-			return e.printJSON(map[string]any{"results": res, "requests": cl.Requests()})
+			return e.printJSON(fetchReport(cl, res))
 		},
 	}
 	c.Flags().BoolVar(&watch, "watchlist", false, "every stock in data/watchlist.yaml")
+	c.Flags().BoolVar(&estimate, "estimate", false, "count the requests this would make (cache misses); nothing is asked or written")
 	return c
 }
 
 func epETFCmd(e *env) *cobra.Command {
-	var watch bool
+	var watch, estimate bool
 	c := &cobra.Command{
 		Use:   "etf <ISIN|TICKER=ISIN ...> | --watchlist",
 		Short: "Fetch Eulerpool ETF data into data/etfs/<T>/financial_data.yaml",
@@ -133,15 +173,23 @@ Examples:
 			if err != nil {
 				return err
 			}
-			cl, err := epClient()
+			cl, err := e.epClient()
 			if err != nil {
 				return err
 			}
+			cl.Estimate = estimate
 			res := parallel(ts, func(t target) fetchResult {
 				r := fetchResult{Ticker: t.Ticker, ID: t.ID}
 				d, err := cl.ETFLine(cmd.Context(), t.ID, e.fundLine(t))
+				if estimate {
+					return r
+				}
 				if err != nil {
 					r.Error = err.Error()
+					if eulerpool.Limited(err) {
+						r.limited = true
+						r.Error, r.Kept = e.keptNote(err, "etfs", t.Ticker, "financial_data.yaml")
+					}
 					return r
 				}
 				r.Gaps = len(d.DataGaps)
@@ -151,10 +199,14 @@ Examples:
 				}
 				return r
 			})
-			return e.printJSON(map[string]any{"results": res, "requests": cl.Requests()})
+			if estimate {
+				return e.printJSON(estimateReport(cl))
+			}
+			return e.printJSON(fetchReport(cl, res))
 		},
 	}
 	c.Flags().BoolVar(&watch, "watchlist", false, "every ETF in data/watchlist.yaml")
+	c.Flags().BoolVar(&estimate, "estimate", false, "count the requests this would make (cache misses); nothing is asked or written")
 	return c
 }
 
@@ -180,11 +232,16 @@ Example:
 					return err
 				}
 			}
-			cl, err := epClient()
+			cl, err := e.epClient()
 			if err != nil {
 				return err
 			}
+			defer cl.SaveQuota()
 			m, err := cl.Macro(cmd.Context(), cs, eulerpool.MacroOptions{LookbackDays: back, AheadDays: ahead, Home: pack.Home(), BaseAreas: pack.Active().Country.MacroAreas, Currencies: pack.Active().Strategy.IncomeCurrencies})
+			if eulerpool.Limited(err) {
+				note, _ := e.keptNote(err, "macro.yaml")
+				return fmt.Errorf("%w (%s)", err, strings.Replace(note, eulerpool.LimitHeadline(err)+"; ", "", 1))
+			}
 			if err != nil {
 				return err
 			}
@@ -192,7 +249,7 @@ Example:
 			if err != nil {
 				return err
 			}
-			return e.printJSON(map[string]any{"file": p, "countries": m.Countries, "fx": m.FX, "data_gaps": m.DataGaps, "requests": cl.Requests()})
+			return e.printJSON(epTally(cl, map[string]any{"file": p, "countries": m.Countries, "fx": m.FX, "data_gaps": m.DataGaps}))
 		},
 	}
 	c.Flags().BoolVar(&watch, "watchlist", false, "add the watched stocks' countries, from watchlist.yaml and financial_data.yaml")
@@ -237,10 +294,11 @@ Examples:
   pb ep news KO
   pb ep news --market`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cl, err := epClient()
+			cl, err := e.epClient()
 			if err != nil {
 				return err
 			}
+			defer cl.SaveQuota()
 			if market {
 				as, err := cl.MarketNews(cmd.Context(), n)
 				if err != nil {
