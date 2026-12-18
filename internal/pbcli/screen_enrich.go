@@ -23,6 +23,7 @@ import (
 func screenEnrichCmd(e *env) *cobra.Command {
 	var run, brokerDir string
 	var noEP, estimate bool
+	var reuseDays int
 	c := &cobra.Command{
 		Use:   "enrich [--run D] [--broker DIR] [--no-eulerpool]",
 		Short: "Add fund yield/TER/policy/AUM/holdings and stock industries to the run's screen.yaml",
@@ -33,6 +34,10 @@ func screenEnrichCmd(e *env) *cobra.Command {
   stocks: the industry from Eulerpool's profile (1 cached request each), else the broker's sector.
 An accumulating fund's yield is 0. The yield also goes into the fund's returns block, which the page's
 Yield column reads. Run after pb ep returns --screen (which rewrites the returns blocks).
+--reuse-days N copies a fund's Eulerpool facts and a stock's industry from an earlier run's screen.yaml
+within N days, noted with that run's date, instead of asking again. --estimate counts the requests;
+--max-requests and --reserve cap them as on pb ep. A 429 or a reached cap never clears a field: those
+ISINs are listed under eulerpool_rate_limited.
 Example:
   pb screen enrich --run <date>`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -57,13 +62,17 @@ Example:
 				}
 				rep["broker_rows"] = n
 			}
+			skip := reuseEnrich(&doc, e.priorScreens(r, reuseDays))
+			if len(skip) > 0 {
+				rep["reused"] = len(skip)
+			}
 			if estimate {
 				cl, err := e.epClient()
 				if err != nil {
 					return err
 				}
 				cl.Estimate = true
-				enrichFromEulerpool(cmd.Context(), cl, &doc)
+				enrichFromEulerpoolLimited(cmd.Context(), cl, &doc, skip)
 				return e.printJSON(estimateReport(cl))
 			}
 			if !noEP {
@@ -71,7 +80,7 @@ Example:
 				if err != nil {
 					return err
 				}
-				errs, limited := enrichFromEulerpoolLimited(cmd.Context(), cl, &doc)
+				errs, limited := enrichFromEulerpoolLimited(cmd.Context(), cl, &doc, skip)
 				rep["eulerpool_errors"] = errs
 				if len(limited) > 0 {
 					rep["eulerpool_rate_limited"] = limited
@@ -91,6 +100,7 @@ Example:
 	c.Flags().StringVar(&brokerDir, "broker", "", "folder with the broker screener pages a connector saved")
 	c.Flags().BoolVar(&noEP, "no-eulerpool", false, "skip the Eulerpool requests")
 	c.Flags().BoolVar(&estimate, "estimate", false, "count the Eulerpool requests this would make (cache misses); nothing is asked or written")
+	c.Flags().IntVar(&reuseDays, "reuse-days", 0, "copy fund facts and industries from an earlier run's screen.yaml within N days")
 	addEPLimitFlags(c.Flags(), &e.ep)
 	return c
 }
@@ -113,13 +123,13 @@ const NotCoveredFlag = "not covered by Eulerpool: no vendor financials, dividend
 
 // enrichFromEulerpool adds TER, AUM and holdings to funds, and the industry to stocks.
 func enrichFromEulerpool(ctx context.Context, cl *eulerpool.Client, doc *ScreenDoc) []string {
-	errs, _ := enrichFromEulerpoolLimited(ctx, cl, doc)
+	errs, _ := enrichFromEulerpoolLimited(ctx, cl, doc, nil)
 	return errs
 }
 
 // enrichFromEulerpoolLimited is enrichFromEulerpool that also lists the ISINs a plan limit (a 429,
 // the run's budget) left as they were: a limited answer never clears a field.
-func enrichFromEulerpoolLimited(ctx context.Context, cl *eulerpool.Client, doc *ScreenDoc) (errs, limited []string) {
+func enrichFromEulerpoolLimited(ctx context.Context, cl *eulerpool.Client, doc *ScreenDoc, skip map[string]bool) (errs, limited []string) {
 	var mu sync.Mutex
 	fail := func(t string, err error) {
 		mu.Lock()
@@ -145,7 +155,7 @@ func enrichFromEulerpoolLimited(ctx context.Context, cl *eulerpool.Client, doc *
 	facts := map[string]*eulerpool.ETFFacts{}
 	var isins []string
 	for _, f := range doc.Funds {
-		if f.ISIN != "" && facts[f.ISIN] == nil {
+		if f.ISIN != "" && facts[f.ISIN] == nil && !skip[f.ISIN] {
 			facts[f.ISIN] = &eulerpool.ETFFacts{}
 			isins = append(isins, f.ISIN)
 		}
@@ -172,7 +182,7 @@ func enrichFromEulerpoolLimited(ctx context.Context, cl *eulerpool.Client, doc *
 		f.TERPct = cmp.Or(f.TERPct, x.TER)
 		f.AUMMillions = cmp.Or(f.AUMMillions, x.AUMMillions)
 		f.Holdings = x.Holdings
-		addSource(f, "eulerpool etf profile and holdings")
+		addSource(f, epFundSource)
 	}
 	pool(len(doc.Stocks), func(i int) {
 		c := &doc.Stocks[i]

@@ -14,25 +14,28 @@ import (
 
 // Dossier is the compact per-ticker file `pb ep fetch` writes as financial_data.yaml.
 type Dossier struct {
-	AsOf          string           `yaml:"as_of"`
-	Source        string           `yaml:"source"`
-	ISIN          string           `yaml:"isin"`
-	Ticker        string           `yaml:"ticker"`
-	Currency      string           `yaml:"currency"`
-	PriceCurrency string           `yaml:"price_currency"`
-	Units         string           `yaml:"units"`
-	Identity      Identity         `yaml:"identity"`
-	DataGaps      []string         `yaml:"data_gaps,omitempty"`
-	Price         Price            `yaml:"price"`
-	Ratios        Ratios           `yaml:"ratios"`
-	Analyst       *Analyst         `yaml:"analyst,omitempty"`
-	TTM           *Period          `yaml:"ttm,omitempty"`
-	Years         []Period         `yaml:"years,omitempty"`
-	Quarters      []Period         `yaml:"quarters,omitempty"`
-	Dividends     *DividendHistory `yaml:"dividend_history,omitempty"`
-	VendorSafety  *VendorSafety    `yaml:"vendor_dividend_safety,omitempty"`
-	Shares        Shares           `yaml:"shares"`
-	Insider       *Insider         `yaml:"insider_transactions,omitempty"`
+	AsOf string `yaml:"as_of"`
+	// SectionsAsOf dates the blocks a light refresh (pb ep fetch --sections) renewed after the last
+	// full fetch, which AsOf dates.
+	SectionsAsOf  map[string]string `yaml:"sections_as_of,omitempty"`
+	Source        string            `yaml:"source"`
+	ISIN          string            `yaml:"isin"`
+	Ticker        string            `yaml:"ticker"`
+	Currency      string            `yaml:"currency"`
+	PriceCurrency string            `yaml:"price_currency"`
+	Units         string            `yaml:"units"`
+	Identity      Identity          `yaml:"identity"`
+	DataGaps      []string          `yaml:"data_gaps,omitempty"`
+	Price         Price             `yaml:"price"`
+	Ratios        Ratios            `yaml:"ratios"`
+	Analyst       *Analyst          `yaml:"analyst,omitempty"`
+	TTM           *Period           `yaml:"ttm,omitempty"`
+	Years         []Period          `yaml:"years,omitempty"`
+	Quarters      []Period          `yaml:"quarters,omitempty"`
+	Dividends     *DividendHistory  `yaml:"dividend_history,omitempty"`
+	VendorSafety  *VendorSafety     `yaml:"vendor_dividend_safety,omitempty"`
+	Shares        Shares            `yaml:"shares"`
+	Insider       *Insider          `yaml:"insider_transactions,omitempty"`
 }
 
 // Identity is who the company is.
@@ -382,6 +385,16 @@ func (c *Client) Fetch(ctx context.Context, id string) (*Dossier, error) {
 
 // fetchStatements fills Years, Quarters and TTM from the six statement routes and the LTM.
 func (c *Client) fetchStatements(ctx context.Context, s *fetchState, isin string, now time.Time) {
+	c.fetchStatementsFor(ctx, s, isin, now, stmtWant{annual: true, quarterly: true, valuation: true})
+}
+
+// stmtWant says which statement blocks one fetch rebuilds: Years (annual), Quarters and the TTM
+// (quarterly), and the per-year valuation from the valuation history.
+type stmtWant struct{ annual, quarterly, valuation bool }
+
+// fetchStatementsFor rebuilds the blocks w names and leaves the others as they are. The annual
+// balance lines come from the quarter-ends, so annual reads the quarterly balance sheet too.
+func (c *Client) fetchStatementsFor(ctx context.Context, s *fetchState, isin string, now time.Time, w stmtWant) {
 	d := s.d
 	get := func(k StatementKind, what string) []Row {
 		rs, err := c.Statements(ctx, isin, k)
@@ -389,13 +402,32 @@ func (c *Client) fetchStatements(ctx context.Context, s *fetchState, isin string
 		a, _ := splitActual(rs)
 		return a
 	}
-	is, bs, cf := get(IncomeAnnual, "annual income statement"), get(BalanceAnnual, "annual balance sheet"), get(CashflowAnnual, "annual cash-flow statement")
-	isq, bsq, cfq := get(IncomeQuarterly, "quarterly income statement"), get(BalanceQuarterly, "quarterly balance sheet"), get(CashQuarterly, "quarterly cash-flow statement")
-	vh, err := c.ValuationHistory(ctx, isin)
-	s.soft(ctx, "valuation history", err)
+	var is, bs, cf, isq, bsq, cfq []Row
+	if w.annual {
+		is, bs, cf = get(IncomeAnnual, "annual income statement"), get(BalanceAnnual, "annual balance sheet"), get(CashflowAnnual, "annual cash-flow statement")
+	}
+	if w.quarterly {
+		isq = get(IncomeQuarterly, "quarterly income statement")
+	}
+	if w.quarterly || w.annual {
+		bsq = get(BalanceQuarterly, "quarterly balance sheet")
+	}
+	if w.quarterly {
+		cfq = get(CashQuarterly, "quarterly cash-flow statement")
+	}
 	vals := map[string]ValuationYear{}
-	for _, v := range vh.Years {
-		vals[v.Period] = v
+	if w.valuation {
+		vh, err := c.ValuationHistory(ctx, isin)
+		s.soft(ctx, "valuation history", err)
+		for _, v := range vh.Years {
+			vals[v.Period] = v
+		}
+	}
+	valuation := func(p string) *PeriodValuation {
+		if v, ok := vals[p]; ok && (v.PE.OK || v.PS.OK) {
+			return &PeriodValuation{PE: round(v.PE.Ptr(), 2), PS: round(v.PS.Ptr(), 2)}
+		}
+		return nil
 	}
 	byPeriod := func(rs []Row) map[string]Row {
 		m := make(map[string]Row, len(rs))
@@ -405,27 +437,48 @@ func (c *Client) fetchStatements(ctx context.Context, s *fetchState, isin string
 		return m
 	}
 	bsA, cfA, bsQ, cfQ := byPeriod(bs), byPeriod(cf), byPeriod(bsq), byPeriod(cfq)
-	for _, r := range is {
-		p := r.Str("period")
-		y, _ := strconv.Atoi(p[:min(4, len(p))])
-		per := Period{Period: strconv.Itoa(y), FiscalYear: y, PeriodEnd: p, Statements: lines(r, cfA[p], bsQ[p], bsA[p])}
-		if v, ok := vals[p]; ok && (v.PE.OK || v.PS.OK) {
-			per.Valuation = &PeriodValuation{PE: round(v.PE.Ptr(), 2), PS: round(v.PS.Ptr(), 2)}
+	if !w.annual {
+		if w.valuation {
+			ys := slices.Clone(d.Years)
+			for i := range ys {
+				ys[i].Valuation = valuation(ys[i].PeriodEnd)
+			}
+			d.Years = ys
 		}
-		d.Years = append(d.Years, per)
-	}
-	if len(d.Years) > 0 {
-		s.vendorGap(gapBalance)
-		last := d.Years[len(d.Years)-1]
-		if t, ok := parseDay(last.PeriodEnd); ok && now.Sub(t) > staleAnnualDays*24*time.Hour {
-			s.gap("eulerpool: the latest annual statement is FY%d (period end %s); later fiscal years are missing (known for some small-cap European filersER)", last.FiscalYear, last.PeriodEnd)
+	} else {
+		kept := map[string]*PeriodValuation{}
+		for _, y := range d.Years {
+			kept[y.PeriodEnd] = y.Valuation
 		}
-		if len(cf) > 0 {
-			if lc := cf[len(cf)-1].Str("period"); lc < last.PeriodEnd {
-				s.gap("eulerpool: the annual cash-flow statement ends %s while the income statement reaches %s", lc, last.PeriodEnd)
+		d.Years = nil
+		for _, r := range is {
+			p := r.Str("period")
+			y, _ := strconv.Atoi(p[:min(4, len(p))])
+			per := Period{Period: strconv.Itoa(y), FiscalYear: y, PeriodEnd: p, Statements: lines(r, cfA[p], bsQ[p], bsA[p])}
+			if w.valuation {
+				per.Valuation = valuation(p)
+			} else {
+				per.Valuation = kept[p] // the valuation block is the ratios section's
+			}
+			d.Years = append(d.Years, per)
+		}
+		if len(d.Years) > 0 {
+			s.vendorGap(gapBalance)
+			last := d.Years[len(d.Years)-1]
+			if t, ok := parseDay(last.PeriodEnd); ok && now.Sub(t) > staleAnnualDays*24*time.Hour {
+				s.gap("eulerpool: the latest annual statement is FY%d (period end %s); later fiscal years are missing (known for some small-cap European filersER)", last.FiscalYear, last.PeriodEnd)
+			}
+			if len(cf) > 0 {
+				if lc := cf[len(cf)-1].Str("period"); lc < last.PeriodEnd {
+					s.gap("eulerpool: the annual cash-flow statement ends %s while the income statement reaches %s", lc, last.PeriodEnd)
+				}
 			}
 		}
 	}
+	if !w.quarterly {
+		return
+	}
+	d.Quarters, d.TTM = nil, nil
 	cut := day(now.AddDate(-quarterYears, 0, 0))
 	for _, r := range isq {
 		p := r.Str("period")
@@ -816,12 +869,7 @@ func streaks(h *DividendHistory) {
 func (c *Client) fetchOwnership(ctx context.Context, s *fetchState, isin string, prof Profile) {
 	sh := &s.d.Shares
 	sh.Outstanding = round(prof.Shares.Ptr(), 2)
-	start := max(0, len(s.d.Years)-10)
-	for _, y := range s.d.Years[start:] {
-		if y.Statements.DilutedShares != nil {
-			sh.ShareCountTrend = append(sh.ShareCountTrend, ShareCount{Period: y.PeriodEnd, Shares: *y.Statements.DilutedShares})
-		}
-	}
+	sh.ShareCountTrend = shareCountTrend(s.d.Years)
 	hs, err := c.Ownership(ctx, isin)
 	s.soft(ctx, "ownership", err)
 	slices.SortStableFunc(hs, func(a, b Holder) int { return cmp.Compare(b.Percent.V, a.Percent.V) })
@@ -837,6 +885,17 @@ func (c *Client) fetchOwnership(ctx context.Context, s *fetchState, isin string,
 	for _, h := range fs[:min(topHolders, len(fs))] {
 		sh.TopFunds = append(sh.TopFunds, HolderRow{Name: h.FundName, Pct: round(h.OwnershipPct.Ptr(), 2), Shares: round(h.Shares.Ptr(), 0), AsOf: h.FilingDate})
 	}
+}
+
+// shareCountTrend is diluted shares at the last ten fiscal year ends.
+func shareCountTrend(years []Period) []ShareCount {
+	var out []ShareCount
+	for _, y := range years[max(0, len(years)-10):] {
+		if y.Statements.DilutedShares != nil {
+			out = append(out, ShareCount{Period: y.PeriodEnd, Shares: *y.Statements.DilutedShares})
+		}
+	}
+	return out
 }
 
 // fetchInsider reads Form 4 for US names and the EU feed otherwise.

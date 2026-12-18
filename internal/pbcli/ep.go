@@ -54,6 +54,8 @@ type fetchResult struct {
 	Error  string `yaml:"error,omitempty" json:"error,omitempty"`
 	// Kept is the file a plan limit (a 429, the run's budget) left as it was.
 	Kept string `yaml:"kept,omitempty" json:"kept,omitempty"`
+	// Sections are the blocks a light refresh renewed; none is a full fetch.
+	Sections []string `yaml:"sections,omitempty" json:"sections,omitempty"`
 	// limited marks a result a plan limit cut short.
 	limited bool
 }
@@ -96,7 +98,9 @@ func parallel(ts []target, f func(target) fetchResult) []fetchResult {
 }
 
 func epFetchCmd(e *env) *cobra.Command {
-	var watch, estimate bool
+	var watch, estimate, reported bool
+	var sectionList string
+	var staleDays int
 	c := &cobra.Command{
 		Use:   "fetch <TICKER|ISIN|TICKER=ISIN ...> | --watchlist",
 		Short: "Fetch the Eulerpool dossier of stocks into data/stocks/<T>/financial_data.yaml",
@@ -104,22 +108,59 @@ func epFetchCmd(e *env) *cobra.Command {
 identity, data_gaps, price (CAGRs, monthly closes), ratios (payout, Debt/FCF, PEGY), analyst targets and
 estimates, TTM/annual/quarterly statements, dividend_history (streaks, CAGRs, by fiscal year), shares,
 insider transactions. A 404 (not covered, e.g. a preferred share) is reported and the run goes on.
+
+Light refresh, for a name that already has a file:
+  --sections LIST  renews only these blocks and keeps the rest (no profile request: the ISIN and country
+                   come from the file); without a file the fetch is full. Requests per section:
+                     quarterly 4 (quarterly statements + TTM)   annual 3 (+1, the quarterly balance sheet)
+                     dividends 3   analyst 2   price 2   ratios 2 (metrics, valuation history)
+                     ownership 2   insider 1
+                   The derived figures (payout, yield, PEGY, share-count trend) are recomputed; the file's
+                   as_of stays the last full fetch and sections_as_of dates each renewed block.
+  --reported       only the names with new results since their quarterly data: an EARNINGS date in
+                   broker.yaml after it (and not after today), else, with no broker dates, a newest quarter
+                   over 100 days old and data over 30 days old. Renews quarterly, dividends, analyst, price
+                   and ratios (about 13 requests), and annual when a fiscal year ended after the newest one.
+  --stale-days N   skips names whose data to renew is younger than N days.
+A 429 or a reached budget in any section keeps the whole old file.
 Examples:
   pb ep fetch KO VOD=GB00BH4HKS39
-  pb ep fetch --watchlist`,
+  pb ep fetch --watchlist
+  pb ep fetch --watchlist --reported --estimate
+  pb ep fetch KO --sections price,analyst`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ts, err := e.targets(args, watch, kindStock)
 			if err != nil {
 				return err
 			}
+			var sections []string
+			if sectionList != "" {
+				if sections, err = eulerpool.ParseSections(sectionList); err != nil {
+					return err
+				}
+			}
+			plans, skips := e.planFetch(ts, sections, reported, staleDays)
 			cl, err := e.epClient()
 			if err != nil {
 				return err
 			}
 			cl.Estimate = estimate
+			byTicker := map[string]fetchPlan{}
+			ts = ts[:0]
+			for _, p := range plans {
+				byTicker[p.t.Ticker] = p
+				ts = append(ts, p.t)
+			}
 			res := parallel(ts, func(t target) fetchResult {
 				r := fetchResult{Ticker: t.Ticker, ID: t.ID}
-				d, err := cl.Fetch(cmd.Context(), t.ID)
+				var d *eulerpool.Dossier
+				var err error
+				if p := byTicker[t.Ticker]; len(p.sections) > 0 {
+					r.Sections = p.sections
+					d, err = cl.Refresh(cmd.Context(), p.old, p.sections)
+				} else {
+					d, err = cl.Fetch(cmd.Context(), t.ID)
+				}
 				if estimate {
 					return r
 				}
@@ -142,21 +183,33 @@ Examples:
 				return r
 			})
 			if estimate {
-				return e.printJSON(estimateReport(cl))
+				out := estimateReport(cl)
+				if len(skips) > 0 {
+					out["skipped"] = skips
+				}
+				return e.printJSON(out)
 			}
 			if err := e.writeVendorGaps(res); err != nil {
 				return err
 			}
-			return e.printJSON(fetchReport(cl, res))
+			out := fetchReport(cl, res)
+			if len(skips) > 0 {
+				out["skipped"] = skips
+			}
+			return e.printJSON(out)
 		},
 	}
 	c.Flags().BoolVar(&watch, "watchlist", false, "every stock in data/watchlist.yaml")
+	c.Flags().StringVar(&sectionList, "sections", "", "renew only these blocks of an existing file: "+strings.Join(eulerpool.Sections, ","))
+	c.Flags().BoolVar(&reported, "reported", false, "only the names with new results since their quarterly data")
+	c.Flags().IntVar(&staleDays, "stale-days", 0, "skip names whose data is younger than N days")
 	c.Flags().BoolVar(&estimate, "estimate", false, "count the requests this would make (cache misses); nothing is asked or written")
 	return c
 }
 
 func epETFCmd(e *env) *cobra.Command {
 	var watch, estimate bool
+	var staleDays int
 	c := &cobra.Command{
 		Use:   "etf <ISIN|TICKER=ISIN ...> | --watchlist",
 		Short: "Fetch Eulerpool ETF data into data/etfs/<T>/financial_data.yaml",
@@ -178,6 +231,14 @@ Examples:
 				return err
 			}
 			cl.Estimate = estimate
+			var skips []skipped
+			ts = slices.DeleteFunc(ts, func(t target) bool {
+				asOf, young := e.young(staleDays, "etfs", t.Ticker, "financial_data.yaml")
+				if young {
+					skips = append(skips, skipped{t.Ticker, "data from " + asOf + " is younger than --stale-days"})
+				}
+				return young
+			})
 			res := parallel(ts, func(t target) fetchResult {
 				r := fetchResult{Ticker: t.Ticker, ID: t.ID}
 				d, err := cl.ETFLine(cmd.Context(), t.ID, e.fundLine(t))
@@ -199,13 +260,18 @@ Examples:
 				}
 				return r
 			})
+			out := fetchReport(cl, res)
 			if estimate {
-				return e.printJSON(estimateReport(cl))
+				out = estimateReport(cl)
 			}
-			return e.printJSON(fetchReport(cl, res))
+			if len(skips) > 0 {
+				out["skipped"] = skips
+			}
+			return e.printJSON(out)
 		},
 	}
 	c.Flags().BoolVar(&watch, "watchlist", false, "every ETF in data/watchlist.yaml")
+	c.Flags().IntVar(&staleDays, "stale-days", 0, "skip funds whose file is younger than N days")
 	c.Flags().BoolVar(&estimate, "estimate", false, "count the requests this would make (cache misses); nothing is asked or written")
 	return c
 }

@@ -41,6 +41,7 @@ type Benchmark struct {
 func epReturnsCmd(e *env) *cobra.Command {
 	var watch, screen, estimate bool
 	var run, bench string
+	var staleDays, reuseDays int
 	c := &cobra.Command{
 		Use:   "returns <TICKER|ISIN|TICKER=ISIN ...> | --watchlist | --screen [--run D]",
 		Short: "Price CAGR, total return and dividend growth over 1, 5 and 10 years (returns.yaml, screen.yaml)",
@@ -58,6 +59,9 @@ and dividend growth are "no source"; an accumulating fund's total return is its 
 Writes data/stocks/<T>/returns.yaml or data/etfs/<T>/returns.yaml; with --screen, fills each candidate's
 "returns" block in data/runs/<run>/screen.yaml (stocks and funds; duplicate fund ISINs are read once).
 Always refreshes data/benchmark.yaml (the S&P 500 via SPY, 1-2 requests) for pb derive's dividend score.
+--stale-days N skips names whose returns.yaml is younger than N days. --reuse-days N (with --screen) copies
+a candidate's returns block from an earlier run's screen.yaml within N days, noted with that run's date,
+instead of asking again (the screen is about 300 requests).
 Examples:
   pb ep returns --watchlist
   pb ep returns --screen --run <date>`,
@@ -87,6 +91,21 @@ Examples:
 				if err != nil {
 					return err
 				}
+				var skips []skipped
+				ts = slices.DeleteFunc(ts, func(t target) bool {
+					dir := "stocks"
+					if e.isFund(t) {
+						dir = "etfs"
+					}
+					asOf, young := e.young(staleDays, dir, t.Ticker, "returns.yaml")
+					if young {
+						skips = append(skips, skipped{t.Ticker, "returns from " + asOf + " are younger than --stale-days"})
+					}
+					return young
+				})
+				if len(skips) > 0 {
+					out["skipped"] = skips
+				}
 				res := e.namesReturns(ctx, cl, ts)
 				for _, r := range res {
 					limited = limited || r.Kept != "" || r.limited
@@ -95,7 +114,7 @@ Examples:
 			}
 			if screen {
 				r := cmp.Or(run, e.latestRun())
-				res, err := e.screenReturns(ctx, cl, r)
+				res, err := e.screenReturns(ctx, cl, r, reuseDays)
 				if err != nil {
 					return err
 				}
@@ -105,7 +124,11 @@ Examples:
 				out["screen"] = res
 			}
 			if estimate {
-				return e.printJSON(estimateReport(cl))
+				est := estimateReport(cl)
+				if out["skipped"] != nil {
+					est["skipped"] = out["skipped"]
+				}
+				return e.printJSON(est)
 			}
 			if limited {
 				out["rate_limited"] = true
@@ -118,6 +141,8 @@ Examples:
 	c.Flags().StringVar(&run, "run", "", "run date for --screen (default: the newest run)")
 	c.Flags().StringVar(&bench, "benchmark", DefaultBenchmark, "benchmark ISIN for beta (an ETF or a stock)")
 	c.Flags().BoolVar(&estimate, "estimate", false, "count the requests this would make (cache misses); nothing is asked or written")
+	c.Flags().IntVar(&staleDays, "stale-days", 0, "skip names whose returns.yaml is younger than N days")
+	c.Flags().IntVar(&reuseDays, "reuse-days", 0, "with --screen: copy returns from an earlier run's screen.yaml within N days")
 	return c
 }
 
@@ -294,7 +319,7 @@ func (e *env) namesReturns(ctx context.Context, cl *eulerpool.Client, ts []targe
 }
 
 // screenReturns fills every candidate's returns block and tax fields in the run's screen.yaml.
-func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run string) (map[string]any, error) {
+func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run string, reuseDays int) (map[string]any, error) {
 	var doc ScreenDoc
 	ok, err := e.readYAML(&doc, "runs", run, "screen.yaml")
 	if err != nil {
@@ -322,9 +347,11 @@ func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run strin
 		}
 		errs = append(errs, t+": "+why)
 	}
+	priors := e.priorScreens(run, reuseDays)
+	reused := reuseStockReturns(&doc, priors)
 	pool(len(doc.Stocks), func(i int) {
 		c := &doc.Stocks[i]
-		if c.ISIN == "" {
+		if c.ISIN == "" || reused[c.ISIN] {
 			return
 		}
 		f, err := stockReturns(ctx, cl, c.ISIN, stockScale(c.Currency, c.MIC, ""), now)
@@ -346,10 +373,16 @@ func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run strin
 	byISIN := map[string]*returns.Figures{}
 	var isins []string
 	for _, f := range doc.Funds {
-		if f.ISIN != "" && byISIN[f.ISIN] == nil {
-			byISIN[f.ISIN] = &returns.Figures{}
-			isins = append(isins, f.ISIN)
+		if f.ISIN == "" || byISIN[f.ISIN] != nil {
+			continue
 		}
+		if old, r := priorFundReturns(f.ISIN, priors); old != nil {
+			byISIN[f.ISIN] = carriedReturns(old, r)
+			reused[f.ISIN] = true
+			continue
+		}
+		byISIN[f.ISIN] = &returns.Figures{}
+		isins = append(isins, f.ISIN)
 	}
 	sort.Strings(isins)
 	acc := map[string]bool{}
@@ -395,6 +428,9 @@ func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run strin
 	if len(limited) > 0 {
 		sort.Strings(limited)
 		out["eulerpool_rate_limited"] = limited
+	}
+	if len(reused) > 0 {
+		out["reused"] = len(reused)
 	}
 	return out, nil
 }

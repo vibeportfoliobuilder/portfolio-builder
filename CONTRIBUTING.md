@@ -82,6 +82,10 @@ working. A count or figure where 0 is real is written whenever its block is pres
   top-level `late` block (`period_end`, `due`, `form`, `nt_filed`, `nt_accession`, `due_basis`) when
   the next 10-Q or 10-K is past its deadline. `pb fetch-url` on a filing's `index_url` records the
   filing's own documents in `sources.yaml`, so an exhibit can be opened next.
+- `financial_data.yaml: sections_as_of` (written by `pb ep fetch --sections` / `--reported`):
+  `{quarterly|annual|dividends|analyst|price|ratios|ownership|insider: <date>}`, the date each
+  block was last renewed by a light refresh. The top-level `as_of` stays the date of the last full
+  fetch; a block not listed is as old as `as_of`. A full fetch drops the key.
 - `data/etfs/<T>/human_view.yaml: fund` (`medalist`, `medalist_as_of`, `people`, `process`,
   `parent`, `star_rating`, `category`, `category_index`, `sustainability`): a fund's human view, in
   its own block since funds have no moat or fair value. `covered` keeps its meaning (an analyst set
