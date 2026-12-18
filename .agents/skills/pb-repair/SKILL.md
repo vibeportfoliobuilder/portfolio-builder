@@ -10,7 +10,8 @@ description: "Repairs the pb data tool when a ./pb command fails or returns data
 ## Rules
 - **Never edit a test file** (`*_test.go`) to make it pass. A test changed to agree with the code has stopped being evidence.
 - **Refreshing a fixture (`testdata/`) needs the user's explicit approval**, asked with the evidence (the live response's new shape against the fixture's old one). A fixture in this repository holds made-up data only: never commit a response recorded from a real account or with real personal data.
-- **Never spoof a User-Agent and never bypass a bot check, a challenge page or a rate limit.** A 403 or 429 is an identity or reputation answer, not a parser bug. A broker API that refuses non-browser clients is read only by a connector, in the user's own browser.
+- **Never spoof a User-Agent and never bypass a bot check, a challenge page or a rate limit.** A 403 or 429 is an identity or reputation answer, not a parser bug.
+- **An Eulerpool 429, a `rate_limited` result or a "request budget reached" error is a plan limit, not a bug: do not repair it.** The monthly quota is used up (`./pb ep quota` shows it and its reset) or the run hit its own `--max-requests` / `--reserve`. pb kept the old files on purpose. Wait for the reset, or ask the investor about a higher plan; never retry in a loop. A broker API that refuses non-browser clients is read only by a connector, in the user's own browser.
 - Never print `.env` values, tokens or cookies. Run commands that need them through `make test-live`, which sources `.env` itself.
 - `make build && make test` must be green before any commit; commit only when the user asks.
 
@@ -44,7 +45,7 @@ The tell of a stale fixture is the pair: **the fixture test passes and the live 
 |---|---|
 | 5xx, connection reset, TLS timeout, empty body on a route that used to answer | **outage**: re-run later; change nothing |
 | 401 | **credential** expired or missing: the user renews it |
-| 403 / 429 | **client identity or reputation**, not shape. Do not "fix" it with invented headers or a browser User-Agent |
+| 403 / 429 | **client identity or reputation**, not shape. Do not "fix" it with invented headers or a browser User-Agent. An Eulerpool 429 with `rate_limited` is the monthly quota: a plan limit, change nothing |
 | 200 with a different JSON or HTML shape: a renamed key, a moved column, a new nesting level | **vendor changed shape**: step 4 |
 | 200 with an HTML challenge or consent page where data was | **moved behind a gate**: record it; `internal/httpx` detects challenges; do not get around it |
 | 200, same shape, but a field now empty for every name | an upstream data change: record it as a `data_gaps` line in the decoder's output rather than loosening a test |

@@ -48,7 +48,10 @@ xattr -dr com.apple.quarantine ~/Documents/VibePortfolio
 ```
 
 **3. Get two free keys.**
-- **Eulerpool** (financial data): sign up at eulerpool.com and copy your API key.
+- **Eulerpool** (financial data): sign up at eulerpool.com and copy your API key. The free plan has a
+  monthly request quota (1,000 in December 2026). The assistant checks it before fetching, splits a
+  big first run across the monthly reset when it has to, and never loses data you already have when
+  the quota runs out.
 - **Tavily** (web search): sign up at tavily.com and copy your API key.
 - **Your contact for the SEC** (optional, not a key): the SEC, which publishes US company filings,
   asks every program that downloads them for a contact. Put your name and email after

@@ -56,7 +56,12 @@ mix), in one batch each. /portfolio-run has the steps.
 ./pb facts <T…> --md              ./pb scenario --file <inputs.yaml> --md   ./pb run join --run <date>
 ./pb run section <file.md> <T…>|--summary|--heading <prefix>    ./pb news list <T…> --dedupe --md
 ./pb search "<q>" --ticker T      ./pb fetch-url <url>          ./pb news search|read …
+./pb ep quota                     # Eulerpool's monthly request quota, last seen (free)
 ```
+**Eulerpool's quota.** Every `./pb ep …` command reports `requests` and `quota`. On a `rate_limited`
+result the files listed under `kept` are older data, not missing data: cite them with their `as_of`,
+never as `DATA UNAVAILABLE`. Never retry a quota 429 in a loop; /portfolio-run says how to split a
+run across the monthly reset.
 `./pb edgar <T>` (US filers, no credential): the latest 10-K, the last three 10-Qs, the latest DEF 14A,
 the last five 8-Ks **plus any red-flag 8-K and any late-filing notice of the last 12 months**; `--md`
 prints a Red flags section first when there is one. `--watchlist` reads `data/watchlist.yaml`.

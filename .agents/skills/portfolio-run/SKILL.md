@@ -28,6 +28,15 @@ On Claude with the Artifact tool you may instead publish `data/report/index.html
 5. `./pb watchlist from-picks data/runs/$RUN/picks/$RUN.json --run $RUN` writes `data/watchlist.yaml`. Fill the picked-names table in `screen_notes.md`.
 
 ## 2. Data for the watchlist
+**Mind the Eulerpool quota first.** The Free plan has a monthly request quota (its headers state the limit and the reset, the 1st of the month at 00:00 UTC), and a cold watchlist can cost more than a month's worth. Before the fetches:
+```sh
+./pb ep quota                                    # last known quota, free
+./pb ep fetch --watchlist --estimate             # the requests each step would make; nothing is asked
+./pb ep etf --watchlist --estimate
+./pb ep returns --watchlist --estimate
+```
+When the estimates add up to more than the remaining quota (less the default reserve of 50), tell the investor before fetching and offer a split: the stocks now and the rest after the reset (successful answers stay cached for 7 days, so the second half is cheap), or `--max-requests N` to cap a step. For names fetched before, `./pb ep fetch --watchlist --reported` renews only the names that published results since their file (about 13 requests each instead of 20), and `--stale-days N` skips young files. A `rate_limited` result kept the old file (its line says `kept the file from <as_of>`): carry on with that data and say how old it is. Never retry a quota 429 in a loop: after the reset, run the step again.
+
 In this order (each `--watchlist` reads `data/watchlist.yaml`; each step feeds the ones after it):
 ```sh
 ./pb ep fetch --watchlist            # stocks: financial_data.yaml (~20 Eulerpool requests per name cold)
