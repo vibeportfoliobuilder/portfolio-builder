@@ -93,6 +93,18 @@ working. A count or figure where 0 is real is written whenever its block is pres
   sits under `quantitative` with `covered: false`, and the `fund` block is filled either way. The
   agents call that a "model rating", never "no human view"; `agents_doc_test.go` checks the
   prompts say so, and that each `.codex/agents/*.toml` stays in step with its `.md`.
+- `broker.yaml: dividend_payments` (`internal/broker/blocks.go`: `source`, `provider`, `as_of`,
+  `from`, `to`, and `payments: [{ex_date, pay_date, per_share, currency, frequency, estimated}]`, the
+  full history) and `price_history` (`interval: month`, `adjusted: split|total|unknown`,
+  `closes: [{date, close}]`). `pb portfolio check` reads `price_history` before
+  `financial_data.yaml price.monthly_closes` for its `correlation` block, and `dividend_payments`
+  (trailing 12 months) as the last calendar of its `income_by_month` block, after
+  `dividend_history.payments` and `upcoming_events[]` rows with a `payment_date` (rows are selected
+  by that field, not by `type`). It matters most for funds: Eulerpool's fund routes carry no
+  distributions.
+- Strategy key `max_pair_correlation` (ρ, -1 to 1): the highest monthly-return correlation two
+  lines of a mix may have (`pb portfolio check` rule `max_pair_correlation`; unset: the 5 highest
+  pairs are listed under `correlation.top_pairs`, judged by nothing).
 
 ## Code rules
 - Imports point downward: `internal/pbcli` → `internal/rules` → `internal/stock/*`, `internal/pack`;

@@ -68,6 +68,8 @@ type Strategy struct {
 	// StockReinvestCurrencies are income currencies reinvested into the stocks bought in them
 	// rather than into funds (a currency with no suitable fund); they need no fund line.
 	StockReinvestCurrencies []string `yaml:"stock_reinvest_currencies,omitempty" json:"stock_reinvest_currencies,omitempty"`
+	// MaxPairCorrelation is the highest monthly-return correlation (ρ, -1..1) two lines may have.
+	MaxPairCorrelation *float64 `yaml:"max_pair_correlation,omitempty" json:"max_pair_correlation,omitempty"`
 	// The switch to income.
 	SwitchYears         []int    `yaml:"switch_years,omitempty" json:"switch_years,omitempty"`
 	SwitchSellPct       *float64 `yaml:"switch_sell_pct,omitempty" json:"switch_sell_pct,omitempty"`

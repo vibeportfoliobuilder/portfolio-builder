@@ -78,3 +78,20 @@ func TestPackNamesAreCaseInsensitive(t *testing.T) {
 		t.Errorf("names %v", pack.Names("country"))
 	}
 }
+
+func TestMaxPairCorrelationIsAStrategyKey(t *testing.T) {
+	if !slices.Contains(pack.Strategy{}.Unset(), "max_pair_correlation") {
+		t.Errorf("unset %v", pack.Strategy{}.Unset())
+	}
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "profile"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, pack.StrategyFile), []byte("max_pair_correlation: 0.85\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := pack.LoadStrategy(dir)
+	if err != nil || s.MaxPairCorrelation == nil || *s.MaxPairCorrelation != 0.85 || slices.Contains(s.Unset(), "max_pair_correlation") {
+		t.Errorf("%+v %v", s.MaxPairCorrelation, err)
+	}
+}

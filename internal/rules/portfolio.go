@@ -141,6 +141,11 @@ type Report struct {
 	Reinvest            []string           `yaml:"reinvestment,omitempty" json:"reinvestment,omitempty"`
 	Switch              *SwitchReport      `yaml:"switch,omitempty" json:"switch,omitempty"`
 	Notes               []string           `yaml:"notes,omitempty" json:"notes,omitempty"`
+
+	// Correlation (correlation.go) and IncomeByMonth (incomemonth.go) are added by pb portfolio
+	// check, which reads their series from data/.
+	Correlation   *Correlation   `yaml:"correlation,omitempty" json:"correlation,omitempty"`
+	IncomeByMonth *IncomeByMonth `yaml:"income_by_month,omitempty" json:"income_by_month,omitempty"`
 }
 
 // FX converts an amount in the allocation's currency into a market currency;

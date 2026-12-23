@@ -56,6 +56,22 @@ is a strategy key; a key you have not set skips its rule and says so:
     target_monthly is reached, at the mix's monthly amount and at higher_monthly. A mix may state
     these under switch: {years, sell_pct, bond_cap_pct, bond_yields_pct, stock_share_pct, glide_years,
     target_monthly, higher_monthly}; the --switch-*, --bond-* and --glide-years flags override it.
+  - correlation (no network): monthly simple returns of each line's own closes (broker.yaml
+    price_history when a connector wrote one, else financial_data.yaml price.monthly_closes; each line
+    in its own currency, as data/ holds no FX history) over the last 120 months. A pair needs 36
+    common months, else it is listed under insufficient_history. Reports the window, the
+    weight-weighted average pairwise ρ, the same over the months benchmark.yaml fell
+    (down_market_weighted_avg; a pair needs 12 such months), effective_bets = (Σw)²/ΣΣ wᵢwⱼρᵢⱼ
+    (equal volatility assumed) and each line's max_corr_with. Pairs above max_pair_correlation fail
+    its rule; with the key unset the 5 highest pairs are listed (top_pairs), judged by nothing.
+  - income_by_month (no network, judged by nothing): each line's year-1 net income spread over its
+    payment months, split by each payment's share of its trailing-12-month dividends per share. A
+    line's calendar is the first of: financial_data.yaml dividend_history.payments with a pay_date in
+    the last 12 months (no pay_date: the ex-date month, flagged month_from_ex_date); broker.yaml
+    upcoming_events rows with a payment_date in the next 12 months; broker.yaml dividend_payments
+    in the last 12 months. A payment over 2x the line's median is flagged possible_special and kept.
+    Reports 12 months, min_month, max_month, unplaced_pct with the lines named, and the months below
+    target_monthly when it is set.
 The starting yield (gross and net) is reported as a figure and judged by nothing.
 Writes its own file beside the allocation: allocation_<x>.yaml -> check_<x>.yaml, any other
 <name>.yaml -> check_<name>.yaml (so a probe never overwrites another), or the file --out names.
@@ -119,6 +135,7 @@ func (e *env) checkAllocation(a rules.Allocation) (rules.Allocation, rules.Repor
 		}
 		return fx.fromHome(v, to)
 	})
+	e.addSeriesBlocks(filled, &r)
 	return filled, r
 }
 
@@ -273,6 +290,8 @@ func (e *env) portfolioMD(r rules.Report) error {
 	if sw := r.Switch; sw != nil {
 		switchMD(&b, sw)
 	}
+	correlationMD(&b, r.Correlation)
+	incomeByMonthMD(&b, r.IncomeByMonth)
 	if len(r.Notes) > 0 {
 		b.WriteString("\nNotes:\n- " + strings.Join(r.Notes, "\n- ") + "\n")
 	}
