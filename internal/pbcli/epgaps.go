@@ -6,9 +6,7 @@ package pbcli
 import (
 	"fmt"
 	"math"
-	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -17,12 +15,11 @@ import (
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/source/eulerpool"
 )
 
-// epDailyCap is the daily request cap an estimate is divided by: 0 when none is known, and the
-// estimate then prints no days. PB_EP_DAILY_LIMIT sets it here; the eulerpool: block of
-// data/config.yaml may supply it instead.
-var epDailyCap = func(e *env) int {
-	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("PB_EP_DAILY_LIMIT"))); err == nil && v > 0 {
-		return v
+// epDailyCap is the daily request cap in force, as pb ep resolves it (flag --daily-limit, else
+// PB_EP_DAILY_LIMIT, else data/config.yaml eulerpool.daily_limit): 0 when none is set.
+func epDailyCap(e *env) int {
+	if st, err := resolveEP(&e.ep); err == nil && st.DailyLimit != nil {
+		return st.DailyLimit.Value
 	}
 	return 0
 }
@@ -191,10 +188,13 @@ func (e *env) planGaps(ts []target, gapsOnly bool, only []string, statementYears
 	return plans, skips, gaps
 }
 
-// gapsEstimate adds the days at the daily cap to an estimate of n requests, when a cap is known.
+// gapsEstimate adds the days at the daily cap to an estimate of n requests, when a cap is known
+// and the estimate does not already say (the client's resolved cap).
 func (e *env) gapsEstimate(out map[string]any, n int) {
+	if _, ok := out["days_at_daily_limit"]; ok {
+		return
+	}
 	if c := epDailyCap(e); c > 0 {
-		out["daily_limit"] = c
 		out["days_at_daily_limit"] = int(math.Ceil(float64(n) / float64(c)))
 	}
 }

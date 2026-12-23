@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vibeportfoliobuilder/portfolio-builder/internal/pack"
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/source/eulerpool"
 )
 
@@ -97,6 +98,26 @@ func TestGapsOnlyEstimateAndOnlyRoutes(t *testing.T) {
 	}
 	if est.Would != 3 || est.Days != 2 || len(est.Gaps) != 1 || !slices.Equal(est.Gaps[0].Sections, []string{eulerpool.SectionDividends}) {
 		t.Errorf("%s", out)
+	}
+	// The cap is pb ep's: the flag beats the environment, which beats data/config.yaml.
+	days := func(args ...string) int {
+		t.Helper()
+		out := run(t, data, append([]string{"ep", "fetch", "TSTD=XX0000000011", "--gaps-only", "--estimate"}, args...)...)
+		var est struct {
+			Days int `json:"days_at_daily_limit"`
+		}
+		if err := json.Unmarshal([]byte(out), &est); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return est.Days
+	}
+	if d := days("--daily-limit", "1"); d != 3 {
+		t.Errorf("--daily-limit 1: %d days", d)
+	}
+	t.Setenv("PB_EP_DAILY_LIMIT", "")
+	useEulerpoolConfig(t, pack.EulerpoolConfig{DailyLimit: intp(3)})
+	if d := days(); d != 1 {
+		t.Errorf("config daily_limit 3: %d days", d)
 	}
 	// Covered by a connector ledger: nothing to ask, no request and no key needed.
 	writeFile(t, filepath.Join(data, "stocks", "TSTD", "broker.yaml"), "as_of: \"2026-12-01\"\nsource: Test Broker\n"+tstdLedger(2004, 1))

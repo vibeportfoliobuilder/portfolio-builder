@@ -128,8 +128,8 @@ working. A count or figure where 0 is real is written whenever its block is pres
   connector closes and ledger when they cover ten years. Commands reuse `env.MonthlyCloses` and
   `env.DividendLedger`. `pb ep fetch --gaps-only` runs the merge offline and asks only for the
   sections behind the fields the strategy's rules lack; `--only` takes the documented routes of
-  `eulerpool.Routes` (a route asks for its section). The estimate's days use `epDailyCap`
-  (`PB_EP_DAILY_LIMIT`, or the `eulerpool:` config block once wired).
+  `eulerpool.Routes` (a route asks for its section). The estimate's days use the daily limit
+  `resolveEP` resolves (`--daily-limit`, `PB_EP_DAILY_LIMIT`, `eulerpool.daily_limit`).
 - `edgar_facts.yaml` (written by `pb edgar --facts`, `edgar.FactsDoc`): `annual[]` and `quarterly[]`
   rows with the keys of `broker.yaml: statements` rows (no `ebit`: neither taxonomy tags it), in
   millions of the row's `currency` (`dps` per share, `dps_currency` when it is declared in another,
