@@ -210,7 +210,8 @@ func edgarDocFrom(sub edgar.Submissions, asOf time.Time) EdgarDoc {
 	// The last five 8-Ks, and every red-flag 8-K a routine stream pushed out of them.
 	add(edgar.MergeFilings(sub.Recent(edgar.Form8K, 5), sub.RedFlag8Ks(from))...)
 	add(sub.Since(from, noticeCap, edgar.FormNT10K, edgar.FormNT10Q)...)
-	if len(doc.Filings) > 0 {
+	domestic := len(filingsOfForm(doc.Filings, edgar.Form10K)) > 0 || len(filingsOfForm(doc.Filings, edgar.Form10Q)) > 0
+	if domestic {
 		if l, ok := sub.LateReport(asOf); ok {
 			doc.Late = &EdgarLate{PeriodEnd: day(l.PeriodEnd), Due: day(l.Due), Form: l.Form, DueBasis: l.DueBasis}
 			if l.Notice != nil {
@@ -219,15 +220,27 @@ func edgarDocFrom(sub edgar.Submissions, asOf time.Time) EdgarDoc {
 		}
 		return doc
 	}
-	// A foreign private issuer (an ADR) files a 20-F (40-F from Canada) and 6-Ks instead.
+	// A foreign private issuer (an ADR) files a 20-F (40-F from Canada) and 6-Ks instead; an 8-K or
+	// a proxy now and then (a registration's) does not make it a domestic filer.
 	latest("20-F")
 	latest("40-F")
 	add(sub.Recent("6-K", 5)...)
 	add(sub.Since(from, noticeCap, edgar.FormNT20F)...)
-	if len(doc.Filings) > 0 {
+	if len(filingsOfForm(doc.Filings, "20-F")) > 0 || len(filingsOfForm(doc.Filings, "40-F")) > 0 || len(filingsOfForm(doc.Filings, "6-K")) > 0 {
 		doc.Notes = append(doc.Notes, "foreign private issuer: the annual report is the 20-F (or 40-F), interim news the 6-K")
 	}
 	return doc
+}
+
+// filingsOfForm keeps the filings of one form, an amendment counting as the form.
+func filingsOfForm(fs []EdgarFiling, form string) []EdgarFiling {
+	var out []EdgarFiling
+	for _, f := range fs {
+		if f.Form == form || strings.HasPrefix(f.Form, form+"/") {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // edgarMarkdown is pb edgar --md: the Red flags first (only when there are any), then the filings.
@@ -295,14 +308,18 @@ func dash(s string) string {
 }
 
 func edgarCmd(e *env) *cobra.Command {
-	var ffo bool
+	var ffo, facts, insiders, watch bool
 	c := &cobra.Command{
-		Use:   "edgar <TICKER>",
-		Short: "SEC filings (latest 10-K, 10-Qs, proxy, 8-Ks, red flags) and REIT FFO into data/stocks/<T>/edgar.yaml",
-		Long: `For US filers only. Lists the latest 10-K, the last three 10-Qs, the latest DEF 14A, the last
+		Use:   "edgar <TICKER ...> | --watchlist [--facts] [--insiders]",
+		Short: "SEC filings (10-K or 20-F/40-F, 10-Qs or 6-Ks, proxy, 8-Ks, red flags), XBRL statements and Form 4 insiders",
+		Long: `For SEC filers: US companies and foreign private issuers (20-F, 40-F). A line is resolved to its
+filer by ticker and by name (the watchlist's), so a foreign filer is found whatever its ISIN says; a line
+that files only with its home regulator is an error line ("not in the SEC's ticker map").
+
+Writes data/stocks/<T>/edgar.yaml: the latest 10-K, the last three 10-Qs, the latest DEF 14A, the last
 five 8-Ks plus any red-flag 8-K and any late-filing notice of the last 12 months, with their document
-and index URLs (open one with pb fetch-url; the index lists the exhibits). A foreign filer's 20-F,
-6-Ks and NT 20-F are listed instead.
+and index URLs (open one with pb fetch-url; the index lists the exhibits). A foreign filer's 20-F or
+40-F, its last five 6-Ks and any NT 20-F are listed instead.
 
 Red-flag 8-K items: 1.03 bankruptcy or receivership; 2.06 material impairment; 3.01 delisting notice
 or failure to meet a listing standard; 4.01 change of the certifying accountant; 4.02 non-reliance on
@@ -312,57 +329,91 @@ amendment for an "/A". A late block says the next 10-Q or 10-K is past its deadl
 category EDGAR states, else the longest; an NT form extends a 10-Q by 5 days and a 10-K by 15).
 --md prints a Red flags section first when there are any, then the filings.
 
+--facts also writes data/stocks/<T>/edgar_facts.yaml from the XBRL companyfacts document (1 request):
+annual and quarterly rows of revenue, op_income, net_income, ocf, capex, fcf (ocf - capex), total_debt,
+cash, net_debt (total_debt - cash), dividends_paid, shares and dps, in millions of the row's currency
+(dps per share). Each field has one tag list (us-gaap, then ifrs-full for a 20-F or 40-F filer); per
+period the first tag present wins, and tags: names it. dps is CommonStockDividendsPerShareDeclared
+(else ...CashPaid): every fiscal year tagged, for the dividend streaks. A filer with no XBRL facts gets
+a file whose gaps: says so (DATA UNAVAILABLE from the SEC), never zeros.
+
+--insiders also writes data/stocks/<T>/edgar_insiders.yaml: the open-market purchases (code P) and
+sales (code S) on the Form 4s filed in the last 12 months (insider, role, date, shares, price, shares
+after), each sale marked plan_10b5_1 when the form says it was made under a Rule 10b5-1 plan. One
+request per Form 4 (at most 100 a name, newest first); a filed form is cached and never asked again.
+
 --ffo (default on for REITs in financial_data.yaml) assembles annual FFO from the company's XBRL
-facts; pb derive then judges a REIT's payout on FFO. No credential; SEC_USER_AGENT overrides the
-default User-Agent.
-Example:
-  pb edgar KO --md`,
-		Args: cobra.ExactArgs(1),
+facts; pb derive then judges a REIT's payout on FFO.
+
+No credential. The SEC's fair-access rules: a declared User-Agent with a contact (SEC_USER_AGENT
+overrides the default; never a browser's), at most 10 requests a second.
+Examples:
+  pb edgar KO --md
+  pb edgar --watchlist --facts
+  pb edgar KO --insiders --md`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ts, err := e.targets(args, false, kindStock)
+			if watch && len(args) > 0 {
+				return fmt.Errorf("give tickers or --watchlist, not both")
+			}
+			ts, err := e.targets(args, watch, kindStock)
 			if err != nil {
 				return err
 			}
-			t := ts[0]
 			cl := edgar.New(nil)
-			reg, err := cl.Registrant(cmd.Context(), symbolOf(t))
-			if err != nil {
-				if errors.Is(err, edgar.ErrNotARegistrant) {
-					return fmt.Errorf("%w: EDGAR covers US filers only", err)
+			if docs := e.edgarDocCache(); docs != nil {
+				cl.Docs = docs
+			}
+			var names []edgarResult
+			var errs []string
+			var md strings.Builder
+			for _, t := range ts {
+				want := ffo
+				if !cmd.Flags().Changed("ffo") {
+					want = e.isREIT(t.Ticker)
 				}
-				return err
-			}
-			sub, err := cl.Submissions(cmd.Context(), reg.CIK)
-			if err != nil {
-				return err
-			}
-			doc := edgarDocFrom(sub, e.now().UTC())
-			if !cmd.Flags().Changed("ffo") {
-				ffo = e.isREIT(t.Ticker)
-			}
-			if ffo {
-				facts, err := cl.CompanyFacts(cmd.Context(), reg.CIK)
+				r, err := e.edgarOne(cmd.Context(), cl, t, edgarWant{ffo: want, facts: facts, insiders: insiders})
 				if err != nil {
-					doc.Notes = append(doc.Notes, "company facts unreadable: "+err.Error())
-				} else {
-					years, notes := edgar.FundsFromOperations(facts)
-					doc.Notes = append(doc.Notes, notes...)
-					for _, y := range years {
-						doc.FFO = append(doc.FFO, EdgarFFO{PeriodEnd: y.PeriodEnd, FFOm: round2v(y.FFO / 1e6)})
+					if errors.Is(err, edgar.ErrNotARegistrant) {
+						err = fmt.Errorf("%w: no SEC filer found by ticker or name (a line that files only with its home regulator has no EDGAR filings)", err)
 					}
-					slices.SortFunc(doc.FFO, func(a, b EdgarFFO) int { return strings.Compare(b.PeriodEnd, a.PeriodEnd) })
+					if len(ts) == 1 {
+						return err
+					}
+					errs = append(errs, t.Ticker+": "+err.Error())
+					continue
 				}
-			}
-			if _, err := e.writeYAML(doc, "stocks", t.Ticker, "edgar.yaml"); err != nil {
-				return err
+				names = append(names, r)
+				if e.md {
+					md.WriteString(edgarMarkdown(t.Ticker, r.doc))
+					if r.facts != nil {
+						md.WriteString("\n" + factsDocMarkdown(t.Ticker, *r.facts))
+					}
+					if r.insiders != nil {
+						md.WriteString("\n" + insidersMarkdown(t.Ticker, *r.insiders))
+					}
+				}
 			}
 			if e.md {
-				_, err = fmt.Fprint(e.out, edgarMarkdown(t.Ticker, doc))
+				if len(errs) > 0 {
+					md.WriteString("\nErrors:\n- " + strings.Join(errs, "\n- ") + "\n")
+				}
+				_, err = fmt.Fprint(e.out, md.String())
 				return err
 			}
-			return e.printJSON(doc)
+			// One name with neither flag prints its edgar.yaml, as it always has.
+			if len(ts) == 1 && !watch && !facts && !insiders {
+				return e.printJSON(names[0].doc)
+			}
+			out := make([]map[string]any, 0, len(names))
+			for _, r := range names {
+				out = append(out, r.summary())
+			}
+			return e.printJSON(map[string]any{"names": out, "errors": errs})
 		},
 	}
 	c.Flags().BoolVar(&ffo, "ffo", false, "assemble annual FFO from XBRL (default: on when the name is a REIT)")
+	c.Flags().BoolVar(&facts, "facts", false, "also write edgar_facts.yaml: XBRL statements and dividends per share")
+	c.Flags().BoolVar(&insiders, "insiders", false, "also write edgar_insiders.yaml: the last 12 months' open-market Form 4 trades")
+	c.Flags().BoolVar(&watch, "watchlist", false, "every stock in data/watchlist.yaml")
 	return c
 }

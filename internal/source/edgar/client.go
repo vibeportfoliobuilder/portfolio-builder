@@ -56,6 +56,9 @@ type Client struct {
 	// its length how many there are. nil is httpx.DefaultBackoff().
 	Backoff []time.Duration
 
+	// Docs caches filing documents (a Form 4's XML) across runs; nil asks every time.
+	Docs DocCache
+
 	tickersOnce sync.Once
 	tickers     map[string]Registrant
 	tickersErr  error
@@ -165,4 +168,49 @@ func (c *Client) Submissions(ctx context.Context, cik int) (Submissions, error) 
 	}
 	s.CIK = cik
 	return s, nil
+}
+
+// Resolve finds a line's filer by its ticker and its name, so a foreign private issuer (a 20-F
+// or 40-F filer) is found whatever its ISIN says. The ticker's registrant wins when the names
+// agree or no name is given; a ticker held by a company of another name, or no ticker at all,
+// falls back to the one registrant whose name is the same company (SameCompany). How says which.
+func (c *Client) Resolve(ctx context.Context, ticker, name string) (r Registrant, how string, err error) {
+	r, err = c.Registrant(ctx, ticker)
+	if err != nil && !errors.Is(err, ErrNotARegistrant) {
+		return Registrant{}, "", err
+	}
+	if err == nil && (strings.TrimSpace(name) == "" || SameCompany(name, r.Name)) {
+		return r, "ticker", nil
+	}
+	byName, nerr := c.byName(name)
+	switch {
+	case nerr == nil:
+		return byName, "name", nil
+	case err == nil:
+		// The ticker answered with another name and no name matched: keep the ticker's, said so.
+		return r, "ticker (the SEC's name " + r.Name + " differs from " + strings.TrimSpace(name) + ")", nil
+	}
+	return Registrant{}, "", fmt.Errorf("%w: %s (%s)", ErrNotARegistrant, strings.ToUpper(strings.TrimSpace(ticker)), nerr)
+}
+
+// byName is the one registrant (by CIK) whose name is the same company as name.
+func (c *Client) byName(name string) (Registrant, error) {
+	if strings.TrimSpace(name) == "" {
+		return Registrant{}, errors.New("no name to match")
+	}
+	found := map[int]Registrant{}
+	for _, r := range c.tickers {
+		if SameCompany(name, r.Name) {
+			found[r.CIK] = r
+		}
+	}
+	switch len(found) {
+	case 0:
+		return Registrant{}, fmt.Errorf("no registrant named like %q", name)
+	case 1:
+		for _, r := range found {
+			return r, nil
+		}
+	}
+	return Registrant{}, fmt.Errorf("%d registrants are named like %q", len(found), name)
 }

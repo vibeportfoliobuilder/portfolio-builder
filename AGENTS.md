@@ -73,9 +73,12 @@ mix), in one batch each. /portfolio-run has the steps.
 result the files listed under `kept` are older data, not missing data: cite them with their `as_of`,
 never as `DATA UNAVAILABLE`. Never retry a quota 429 in a loop; /portfolio-run says how to split a
 run across the monthly reset.
-`./pb edgar <T>` (US filers, no credential): the latest 10-K, the last three 10-Qs, the latest DEF 14A,
+`./pb edgar <T>` (SEC filers, US and 20-F/40-F, no credential): the latest 10-K, the last three 10-Qs, the latest DEF 14A,
 the last five 8-Ks **plus any red-flag 8-K and any late-filing notice of the last 12 months**; `--md`
 prints a Red flags section first when there is one. `--watchlist` reads `data/watchlist.yaml`.
+`./pb edgar <T> --facts|--insiders`: also the XBRL statements and dividends per share
+(`edgar_facts.yaml`, each field naming its tag) and the last 12 months' open-market Form 4 trades
+(`edgar_insiders.yaml`, 10b5-1 sales marked).
 **Read only what you need:** a field or a column with `./pb get` (`years.-1` is the latest year,
 `years.-3:` the last three), statements with `./pb facts`,
 one name's section of a run file with `./pb run section`, headlines with `./pb news list`. A whole

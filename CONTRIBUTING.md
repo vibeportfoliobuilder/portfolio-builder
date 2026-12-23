@@ -94,6 +94,20 @@ working. A count or figure where 0 is real is written whenever its block is pres
   top-level `late` block (`period_end`, `due`, `form`, `nt_filed`, `nt_accession`, `due_basis`) when
   the next 10-Q or 10-K is past its deadline. `pb fetch-url` on a filing's `index_url` records the
   filing's own documents in `sources.yaml`, so an exhibit can be opened next.
+- `edgar_facts.yaml` (written by `pb edgar --facts`, `edgar.FactsDoc`): `annual[]` and `quarterly[]`
+  rows with the keys of `broker.yaml: statements` rows (no `ebit`: neither taxonomy tags it), in
+  millions of the row's `currency` (`dps` per share, `dps_currency` when it is declared in another,
+  `shares` in millions), and `tags: {field: [{tag, taxonomy, unit, from, to, periods}]}`. Each field
+  has one tag list in `edgar.StatementFields` (us-gaap, then ifrs-full for a 20-F or 40-F filer); per
+  period the first tag present wins and a later filing's restatement replaces the value; `fcf` and
+  `net_debt` are computed from their parts. A filer without XBRL facts (`edgar.ErrNoXBRLFacts`) gets
+  file with no rows and a `gaps:` line.
+- `edgar_insiders.yaml` (written by `pb edgar --insiders`): `trades[]` (`insider`, `role`, `date`,
+  `side` buy|sell, `code` P|S, `shares`, `price`, `shares_after`, `plan_10b5_1`, `accession`, `url`)
+  from the Form 4s of the last 12 months, and `summary` (counts, shares and values, written whenever
+  the file is). A filer is resolved by ticker and by name (`edgar.Client.Resolve`), so a foreign
+  private issuer is found whatever its ISIN says. Form 4 documents are kept in the raw cache: a filed
+  form is never asked for twice.
 - `financial_data.yaml: sections_as_of` (written by `pb ep fetch --sections` / `--reported`):
   `{quarterly|annual|dividends|analyst|price|ratios|ownership|insider: <date>}`, the date each
   block was last renewed by a light refresh. The top-level `as_of` stays the date of the last full
@@ -208,7 +222,7 @@ internal/lp                  a small dense LP solver (two-phase simplex, Bland's
 internal/report              pb report build: the page template and its extension slots
 internal/source/eulerpool    Eulerpool API: dossiers, ETFs, macro, news; disk cache
 internal/source/lightyear    Lightyear's public screener (no login): the example screener connector
-internal/source/edgar        SEC filings index, FFO/AFFO from XBRL
+internal/source/edgar        SEC filings index, FFO/AFFO, statements and dps from XBRL, Form 4
 internal/source/tavily       web search
 internal/stock/screen        where a dividend is sourced, withholding tiers
 internal/stock/divscore      the dividend safety score
