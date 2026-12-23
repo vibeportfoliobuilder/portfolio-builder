@@ -67,8 +67,9 @@ func (e *env) mergeDerive(t target, d *eulerpool.Dossier, out *Derived, in *rule
 		}
 		out.DataGaps = append(out.DataGaps, disagreeGaps(srcDividendHistory, l.Origin)...)
 	}
+	ratios := dossier.TrailingRatios(mi)
 	for _, f := range dossier.RatioFields {
-		r, ok := dossier.TrailingRatios(mi)[f]
+		r, ok := ratios[f]
 		if !ok {
 			continue
 		}
