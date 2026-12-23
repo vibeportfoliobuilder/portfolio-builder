@@ -48,7 +48,6 @@ func withStrategy(t *testing.T, f func(s *pack.Strategy)) {
 	t.Cleanup(packtest.Activate)
 }
 
-func intp(n int) *int { return &n }
 
 func TestUnsetRunSizesReproduceTodaysScreen(t *testing.T) {
 	data := twoStageData(t)
