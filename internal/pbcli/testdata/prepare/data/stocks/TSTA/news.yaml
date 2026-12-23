@@ -1,0 +1,4 @@
+items:
+  - {vendor: test, article_id: n3, publisher: Wire One, headline: Testco names new CFO, published_at: "2030-12-10T10:00:00Z"}
+  - {vendor: test, article_id: n2, publisher: Wire Two, headline: Testco raises quarterly dividend to XTS 0.55, published_at: "2030-12-01T10:00:00Z"}
+  - {vendor: test, article_id: n1, publisher: Wire One, headline: 3 Dividend Kings to Buy Now, published_at: "2030-11-20T10:00:00Z"}

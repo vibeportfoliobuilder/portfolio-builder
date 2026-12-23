@@ -1,0 +1,9 @@
+as_of: 2031-01-01
+source: test
+countries: [ZZ]
+policy_rates:
+  - {country: ZZ, rate_pct: 3.5, as_of: 2030-12-15}
+fx:
+  - {pair: USD/XTS, rate: 1.5, change_1m_pct: 0.2}
+data_gaps:
+  - "cpi: no print for ZZ since 2030-09"

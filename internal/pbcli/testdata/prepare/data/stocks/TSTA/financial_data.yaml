@@ -1,0 +1,94 @@
+as_of: 2030-12-20
+source: test
+isin: XX0000000002
+ticker: TSTA
+currency: XTS
+price_currency: XTS
+units: millions
+identity:
+  name: Testco
+  country: ZZ
+  sector: Consumer Staples
+  industry: Test Beverages
+  description: Testco makes invented drinks for the tests.
+data_gaps:
+  - "analyst: estimates froze in 2030-03"
+price:
+  current: 52.5
+  price_as_of: 2030-12-19
+  52_week_high: 55
+  52_week_low: 44
+  cagr_5y: 4.2
+  monthly_closes:
+    2028-01: 40.10
+    2028-02: 40.20
+    2028-03: 40.30
+    2028-04: 40.40
+    2028-05: 40.50
+    2028-06: 40.60
+    2028-07: 40.70
+    2028-08: 40.80
+    2028-09: 40.90
+    2028-10: 41.00
+    2028-11: 41.10
+    2028-12: 41.20
+    2029-01: 43.10
+    2029-02: 43.20
+    2029-03: 43.30
+    2029-04: 43.40
+    2029-05: 43.50
+    2029-06: 43.60
+    2029-07: 43.70
+    2029-08: 43.80
+    2029-09: 43.90
+    2029-10: 44.00
+    2029-11: 44.10
+    2029-12: 44.20
+    2030-01: 46.10
+    2030-02: 46.20
+    2030-03: 46.30
+    2030-04: 46.40
+    2030-05: 46.50
+    2030-06: 46.60
+    2030-07: 46.70
+    2030-08: 46.80
+    2030-09: 46.90
+    2030-10: 47.00
+    2030-11: 47.10
+    2030-12: 47.20
+ratios:
+  roic: 14.5
+  op_margin: 28.1
+  gross_margin: 60.2
+analyst:
+  target_mean: 58
+  target_as_of: 2030-03-10
+ttm:
+  period: TTM
+  period_end: 2030-09-30
+  statements: {revenue: 1100, op_income: 300, fcf: 210}
+years:
+  - {period: FY, fiscal_year: 2027, period_end: 2027-12-31, statements: {revenue: 900, gross_profit: 540, op_income: 240, net_income: 170, fcf: 180, diluted_shares: 100, dividends_paid: -120, stock_issued_net: -10, net_debt: 400}}
+  - {period: FY, fiscal_year: 2028, period_end: 2028-12-31, statements: {revenue: 950, gross_profit: 570, op_income: 260, net_income: 180, fcf: 190, diluted_shares: 99, dividends_paid: -125, stock_issued_net: -12, net_debt: 390}}
+  - {period: FY, fiscal_year: 2029, period_end: 2029-12-31, statements: {revenue: 1000, gross_profit: 600, op_income: 280, net_income: 195, fcf: 200, diluted_shares: 98, dividends_paid: -130, stock_issued_net: -15, net_debt: 380, cash_and_st_inv: 50, total_debt: 430}}
+dividend_history:
+  currency: XTS
+  ttm_per_share: 2.1
+  yield: 4.0
+  payment_years: 30
+  no_cut_years: 30
+  increase_streak_years: 20
+  cagr_5y: 5.1
+  cagr_10y: 6.0
+  by_fy:
+    - {fiscal_year: 2028, total: 1.9, count: 4, fully_paid: true}
+    - {fiscal_year: 2029, total: 2.0, count: 4, fully_paid: true}
+shares:
+  outstanding: 98
+  share_count_trend:
+    - {period: "2028", shares: 99}
+    - {period: "2029", shares: 98}
+insider_transactions:
+  source: test
+  buys_12m: 1
+  sells_12m: 2

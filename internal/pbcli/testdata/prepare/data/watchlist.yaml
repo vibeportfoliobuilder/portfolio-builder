@@ -1,0 +1,6 @@
+as_of: 2031-01-02
+source: test
+items:
+  - {ticker: TSTA, name: Testco, kind: stock, currency: XTS, country: ZZ}
+  - {ticker: TSTB, name: Bareco, kind: stock, currency: XTS, country: ZZ}
+  - {ticker: TSTF, name: Test Income Fund, kind: etf, isin: XX0000000001, currency: XTS}

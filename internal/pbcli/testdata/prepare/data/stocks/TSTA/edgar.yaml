@@ -1,0 +1,8 @@
+as_of: 2030-12-20
+source: test
+cik: 1
+name: Testco
+filings:
+  - {form: 10-K, filed: 2030-02-20, period: 2029-12-31, accession: 0000000001-30-000001, url: "https://filings.example/tsta-10k.htm"}
+  - {form: DEF 14A, filed: 2030-03-15, accession: 0000000001-30-000002, url: "https://filings.example/tsta-def14a.htm"}
+  - {form: 8-K, filed: 2030-08-01, items: "5.02", flags: ["5.02"], accession: 0000000001-30-000003, url: "https://filings.example/tsta-8k.htm"}

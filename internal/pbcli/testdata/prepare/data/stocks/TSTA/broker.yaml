@@ -1,0 +1,17 @@
+as_of: 2030-12-15
+source: test broker
+instrument: {id: "1", symbol: TSTA, name: Testco, exchange: TEST, mic: XTST, currency: XTS, issue_type: STOCK}
+company:
+  instrument_id: "1"
+  symbol: TSTA
+  name: Testco
+  issue_type: STOCK
+  sector: Consumer Staples
+  dividend_yield_pct: 4.0
+  beta: 0.6
+  target_mean: 58
+  rating_mean: 1.9
+  eps:
+    - {fiscal_year: 2029, period: FY, actual: 1.95, estimate: 1.9, surprise_pct: 2.6}
+upcoming_events:
+  - {instrument_id: "1", type: EARNINGS, time: "2031-01-20T13:00:00Z", reporting_hour: BMO, recent_surprises: [{fiscal_year: 2030, fiscal_period: Q3, result: beat, pct: 1.5}]}

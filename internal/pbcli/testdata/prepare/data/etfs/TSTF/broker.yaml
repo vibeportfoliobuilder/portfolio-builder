@@ -1,0 +1,18 @@
+as_of: 2030-12-15
+source: test broker
+instrument: {id: "2", symbol: TSTF, name: Test Income Fund, exchange: TEST, mic: XTST, currency: XTS, issue_type: ETF}
+fund:
+  instrument_id: "2"
+  symbol: TSTF
+  name: Test Income Fund
+  isin: XX0000000001
+  distribution_policy: DISTRIBUTING
+  ter_pct: 0.29
+  yield_pct: 3.5
+  dividend_currency: XTS
+  top_holdings:
+    - {name: Testco, pct: 4.1}
+dividend_payments:
+  source: test broker
+  payments:
+    - {ex_date: 2030-09-15, per_share: 0.3, currency: XTS}

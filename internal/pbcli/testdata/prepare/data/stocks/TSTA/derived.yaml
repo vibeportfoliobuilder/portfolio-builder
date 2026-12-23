@@ -1,0 +1,31 @@
+as_of: 2030-12-21
+ticker: TSTA
+name: Testco
+industry: Test Beverages
+country: ZZ
+dividend_currency: XTS
+price: 52.5
+price_currency: XTS
+yield_pct: 4
+dividend_growth_pct: {1y: 5, 3y: 4.5, 5y: 5.1, 10y: 6}
+payout_pct: 68
+debt_to_fcf: 2.1
+price_cagr_pct: {1y: 3, 5y: 4.2, 10y: 5}
+streak_years: {no_cut: 30, increase: 20}
+human_view: {moat: Wide, moat_trend: Stable, fair_value: 60, currency: XTS, price_to_fair_value: 0.88}
+broker_consensus: {target_mean: 58, rating_mean: 1.9, buy: 10, hold: 5, sell: 1, eps_beats_last_4y: 3, eps_years_compared: 4}
+rules:
+  group: GOAT
+  reit: false
+  financial: false
+  cap_band: large
+  withholding: {country: ZZ, tier: A, rate_pct: 10}
+  net_yield_pct: 3.6
+  safe_dividend: pass
+  checks: []
+yoc_path:
+  net_yield_pct: 3.6
+  growth_pct: 4.5
+  growth_basis: the lowest dividend CAGR (10y 6%, 5y 5.1%, 3y 4.5%) = 4.5%
+  years_pct: [3.6, 3.76, 3.93, 4.11, 4.29, 4.49, 4.69, 4.9, 5.12, 5.35]
+max_drawdown_pct: -31.5
