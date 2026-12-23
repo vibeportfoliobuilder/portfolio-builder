@@ -115,9 +115,9 @@ func parallel(ts []target, f func(target) fetchResult) []fetchResult {
 }
 
 func epFetchCmd(e *env) *cobra.Command {
-	var watch, estimate, reported, refresh bool
-	var sectionList string
-	var staleDays int
+	var watch, estimate, reported, refresh, gapsOnly bool
+	var sectionList, onlyList string
+	var staleDays, statementYears int
 	c := &cobra.Command{
 		Use:   "fetch <TICKER|ISIN|TICKER=ISIN ...> | --watchlist",
 		Short: "Fetch the Eulerpool dossier of stocks into data/stocks/<T>/financial_data.yaml",
@@ -145,11 +145,32 @@ Light refresh, for a name that already has a file:
                    the cache lifetimes decide. sections_fetched dates the oldest answer each renewed block used.
 A full fetch writes "fetched": the oldest answer it used, which a long cache lifetime can make older than as_of.
 A 429 or a reached budget in any section keeps the whole old file.
+
+Connector and SEC data first (offline, before any request):
+  --gaps-only      merges each name's sources (its connector blocks, edgar_facts.yaml, the file) and
+                   asks only for the sections behind the fields the strategy's rules still lack:
+                     dividends   the dividend history is shorter than the Stable streaks (+1 year), five
+                                 years of growth or ten for the yield-on-cost path need, and Eulerpool's
+                                 ledger is absent or a fiscal year was paid since it was read
+                     quarterly   no source has the latest twelve months for max_payout_pct,
+                                 max_debt_to_fcf or min_cover
+                     annual      fewer fiscal years than --statement-years N (default 0: not checked)
+                     price       no current price (the yield groups) or no ten years of closes
+                                 (high_yield_min_price_cagr_pct)
+                   gaps lists per name the fields, the rule keys, what the sources have and the routes
+                   asked. A name with nothing missing is skipped; one with no financial_data.yaml is
+                   fetched in full (its identity and ratios come only from Eulerpool). With --estimate
+                   the request count, and the days it takes at the daily limit when one is known.
+  --only ROUTES    renews only the sections of these documented routes (comma-separated, e.g.
+                   equity/dividends,equity/incomestatement) for names that have a file: a manual
+                   top-up. A route asks for its section's sibling routes too (gaps lists them).
 Examples:
   pb ep fetch KO VOD=GB00BH4HKS39
   pb ep fetch --watchlist
   pb ep fetch --watchlist --reported --estimate
-  pb ep fetch KO --sections price,analyst`,
+  pb ep fetch KO --sections price,analyst
+  pb ep fetch --watchlist --gaps-only --estimate
+  pb ep fetch KO --only equity/dividends`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ts, err := e.targets(args, watch, kindStock)
 			if err != nil {
@@ -161,7 +182,28 @@ Examples:
 					return err
 				}
 			}
-			plans, skips := e.planFetch(ts, sections, reported, staleDays)
+			var plans []fetchPlan
+			var skips []skipped
+			var gaps []gapPlan
+			switch {
+			case gapsOnly || onlyList != "":
+				if gapsOnly && onlyList != "" || sectionList != "" || reported {
+					return fmt.Errorf("--gaps-only and --only go alone: not with each other, --sections or --reported")
+				}
+				var only []string
+				if onlyList != "" {
+					if only, err = eulerpool.RouteSections(onlyList); err != nil {
+						return err
+					}
+				}
+				plans, skips, gaps = e.planGaps(ts, gapsOnly, only, statementYears)
+			default:
+				plans, skips = e.planFetch(ts, sections, reported, staleDays)
+			}
+			if (gapsOnly || onlyList != "") && len(plans) == 0 {
+				// Nothing to ask: no key and no request needed.
+				return e.printJSON(map[string]any{"results": []fetchResult{}, "skipped": skips, "gaps": gaps, "requests": 0})
+			}
 			cl, err := e.epClient()
 			if err != nil {
 				return err
@@ -209,6 +251,10 @@ Examples:
 				if len(skips) > 0 {
 					out["skipped"] = skips
 				}
+				if gapsOnly || onlyList != "" {
+					out["gaps"] = gaps
+					e.gapsEstimate(out, cl.WouldRequest())
+				}
 				return e.printJSON(out)
 			}
 			if err := e.writeVendorGaps(res); err != nil {
@@ -217,6 +263,9 @@ Examples:
 			out := fetchReport(cl, res)
 			if len(skips) > 0 {
 				out["skipped"] = skips
+			}
+			if gapsOnly || onlyList != "" {
+				out["gaps"] = gaps
 			}
 			return e.printJSON(out)
 		},
@@ -227,6 +276,9 @@ Examples:
 	c.Flags().IntVar(&staleDays, "stale-days", 0, "skip names whose data is younger than N days")
 	c.Flags().BoolVar(&refresh, "refresh", true, "with --sections or --reported: ask again for the sections' routes when their cached answer is from before today (UTC), whatever its lifetime")
 	c.Flags().BoolVar(&estimate, "estimate", false, "count the requests this would make (cache misses); nothing is asked or written")
+	c.Flags().BoolVar(&gapsOnly, "gaps-only", false, "merge connector and SEC data first and ask only for the sections behind the fields the strategy's rules lack")
+	c.Flags().StringVar(&onlyList, "only", "", "renew only the sections of these documented routes (comma-separated)")
+	c.Flags().IntVar(&statementYears, "statement-years", 0, "with --gaps-only: also need this many fiscal years of annual statements")
 	return c
 }
 

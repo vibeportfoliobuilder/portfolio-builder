@@ -136,7 +136,7 @@ func (e *env) edgarOne(ctx context.Context, cl *edgar.Client, t target, w edgarW
 			return edgarResult{}, cfErr
 		default:
 			fd = cf.Statements(e.today())
-			fd.Name = cmp0(fd.Name, reg.Name)
+			fd.Name = cmpOr(fd.Name, reg.Name)
 			fd.CIK = reg.CIK
 		}
 		p, err := e.writeYAML(fd, "stocks", t.Ticker, edgarFactsFile)
@@ -159,18 +159,11 @@ func (e *env) edgarOne(ctx context.Context, cl *edgar.Client, t target, w edgarW
 	return r, nil
 }
 
-func cmp0(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
-}
-
 // readInsiders reads the Form 4s of the window, newest first, up to insiderCap.
 func readInsiders(ctx context.Context, cl *edgar.Client, sub edgar.Submissions, reg edgar.Registrant, today string) (InsidersDoc, error) {
 	t, _ := parseDate(today)
 	from := t.AddDate(0, -insiderMonths, 0)
-	d := InsidersDoc{AsOf: today, Source: "sec edgar form 4", CIK: reg.CIK, Name: cmp0(sub.Name, reg.Name), From: from.Format("2006-01-02"), Trades: []edgar.InsiderTrade{}}
+	d := InsidersDoc{AsOf: today, Source: "sec edgar form 4", CIK: reg.CIK, Name: cmpOr(sub.Name, reg.Name), From: from.Format("2006-01-02"), Trades: []edgar.InsiderTrade{}}
 	forms := sub.Form4s(from)
 	if len(forms) > insiderCap {
 		d.Notes = append(d.Notes, fmt.Sprintf("%d Form 4s were filed in the window; the newest %d were read", len(forms), insiderCap))

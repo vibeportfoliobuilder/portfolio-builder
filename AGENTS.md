@@ -68,7 +68,12 @@ mix), in one batch each. /portfolio-run has the steps.
 ./pb implied <T…>|--watchlist [--scenarios <inputs.yaml>] --md   # growth the price implies at hurdle_return_pct (not a fair value)
 ./pb run review --last|--run <date> --md   # a past run's names then against now, levels crossed, triggers met
 ./pb peers <T> --run <date> --md  # a name and its cited peers (peer_inputs.yaml), no network
+./pb edgar <T> --facts|--insiders   ./pb ep fetch --watchlist --gaps-only [--estimate]
+./pb get <T> --merged <field…> --source --md   # connector, SEC and Eulerpool merged, each field's source
 ```
+**Connector and SEC data first.** `derived.yaml: sources:` names each merged field's source;
+`needs_look: only K years from <source>` is a data gap, never a fail, and `sources_disagree` keeps
+both values (cite both). `./pb ep fetch --gaps-only` asks Eulerpool only for what the merge lacks.
 **Eulerpool's quota.** Every `./pb ep …` command reports `requests` and `quota`. On a `rate_limited`
 result the files listed under `kept` are older data, not missing data: cite them with their `as_of`,
 never as `DATA UNAVAILABLE`. Never retry a quota 429 in a loop; /portfolio-run says how to split a
