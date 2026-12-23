@@ -173,6 +173,15 @@ working. A count or figure where 0 is real is written whenever its block is pres
   figure read from the note's text) as `derived.yaml: human_view.fair_value`, with `fair_value_source`
   naming the note and the older figure under `fair_value_history`.
 
+- `data/runs/<date>/screen.yaml`: every stock and fund row's `yoc` block (written by `pb screen
+  enrich`): `yoc_5y_pct`, `yoc_10y_pct` (one payment today, net yield × (1 + g)^(n−1)), `net_yield_pct`,
+  `growth_pct`, `growth_basis`, `source`, or `n_a` with the reason. The Screen page's DCA mode computes
+  its own figures from the row with the template's `projectYoC`.
+- `data/config.yaml: run:` (`pack.LoadRun`, printed by `pb packs`): `batch_size` (names per agent call),
+  `parallel_batches` (1, N or `max`), `ask_before` (`subagent`, `agent` or `none`); unset keeps the
+  behaviour from before the block. `pb run prepare` writes `data/runs/<date>/prepared/<agent>[_partN].md`;
+  `pb run join` also merges `scenario_inputs_part<N>.yaml` into `scenario_inputs.yaml`.
+
 ## Code rules
 - Imports point downward: `internal/pbcli` → `internal/rules` → `internal/stock/*`, `internal/pack`, `internal/lp`;
   `internal/report` is rendering only; `internal/source/*` → `internal/{httpx,cache,store,docfmt,core}`.

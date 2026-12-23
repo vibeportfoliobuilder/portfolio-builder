@@ -62,6 +62,7 @@ mix), in one batch each. /portfolio-run has the steps.
 ./pb get <file>|<T> <file> <field…>   ./pb get --watchlist <file> <field…> [--tickers T,…] --md
 ./pb facts <T…> --md              ./pb scenario --file <inputs.yaml> --md   ./pb run join --run <date>
 ./pb run section <file.md> <T…>|--summary|--heading <prefix>    ./pb news list <T…> --dedupe --md
+./pb run prepare --run <date> --agent <name> --tickers T,… [--part N]   # one agent's inputs for a batch
 ./pb search "<q>" --ticker T      ./pb fetch-url <url>          ./pb news search|read …
 ./pb ep quota                     # Eulerpool's quota: the month (headers) and today (counted here), free
 ./pb implied <T…>|--watchlist [--scenarios <inputs.yaml>] --md   # growth the price implies at hurdle_return_pct (not a fair value)
