@@ -56,6 +56,11 @@ func ReadLedger(dir string) (Ledger, error) { return readYAML[Ledger](dir, Ledge
 // Append merges rows into dir's sources.yaml and reports how many URLs were new.
 // now dates the new rows, and must be the instant already threaded through the call.
 func Append(dir string, now time.Time, rows []Source) (int, error) {
+	unlock, err := lockLedger(dir, LedgerFile)
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
 	old, err := ReadLedger(dir)
 	if err != nil {
 		return 0, err
@@ -68,6 +73,24 @@ func Append(dir string, now time.Time, rows []Source) (int, error) {
 		return 0, err
 	}
 	return added, nil
+}
+
+// Batches of one agent may run at once (run.parallel_batches) and share a ledger such as
+// data/research/sources.yaml: the read-merge-write of an append holds this lock, so no writer
+// rewrites the file from a copy read before another writer's rows landed. The lockfile is a
+// ".tmp-" file (store.TmpIgnore), and a holder killed mid-append is taken over after ledgerStale.
+var (
+	ledgerWait  = 30 * time.Second
+	ledgerStale = 2 * time.Minute
+)
+
+// lockLedger takes dir's lock for the ledger file name and returns its release.
+func lockLedger(dir, name string) (func(), error) {
+	unlock, err := store.LockPath(filepath.Join(dir, ".tmp-"+name+".lock"), ledgerWait, ledgerStale)
+	if err != nil {
+		return nil, fmt.Errorf("livetool: %s: %w", name, err)
+	}
+	return unlock, nil
 }
 
 // readYAML decodes dir's file name into a T. An absent file is the zero T, and

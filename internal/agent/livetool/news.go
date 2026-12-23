@@ -75,6 +75,11 @@ func ReadNewsLedger(dir string) (NewsLedger, error) {
 // AppendNews merges rows into dir's news.yaml and reports how many were new.
 // First sighting wins on retrieved_at, so a re-run changes no bytes.
 func AppendNews(dir string, now time.Time, rows []NewsRecord) (int, error) {
+	unlock, err := lockLedger(dir, NewsLedgerFile)
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
 	was, err := ReadNewsLedger(dir)
 	if err != nil {
 		return 0, err
