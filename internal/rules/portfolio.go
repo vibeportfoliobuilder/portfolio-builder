@@ -76,10 +76,27 @@ type Line struct {
 	GrowthBasis string `yaml:"growth_basis,omitempty" json:"growth_basis,omitempty"`
 	// CurrencyBasis says when the dividend currency was assumed rather than read.
 	CurrencyBasis string `yaml:"currency_basis,omitempty" json:"currency_basis,omitempty"`
+	// KindBasis says where the line's kind came from when it is not the one the mix states.
+	KindBasis string `yaml:"kind_basis,omitempty" json:"kind_basis,omitempty"`
 }
 
 // IsETF reports a fund line.
 func (l Line) IsETF() bool { return l.Kind == KindETFDist || l.Kind == KindETFAcc }
+
+// NormalizeKind maps the kinds a mix may state onto the three line kinds: "etf", "fund" and
+// "etf_dist" are a distributing fund, "acc" and "etf_acc" an accumulating one, "stock" a stock.
+// ok is false for an empty or unknown kind.
+func NormalizeKind(k string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(k)) {
+	case KindStock, "share", "equity":
+		return KindStock, true
+	case KindETFDist, "etf", "fund", "dist", "etf_inc", "inc":
+		return KindETFDist, true
+	case KindETFAcc, "acc", "etf_accumulating":
+		return KindETFAcc, true
+	}
+	return "", false
+}
 
 // Rule is one portfolio rule's outcome.
 type Rule struct {
@@ -184,6 +201,9 @@ func CheckPortfolio(a Allocation, fx FX) Report {
 		if l.CurrencyBasis != "" {
 			lr.Notes = append(lr.Notes, l.CurrencyBasis)
 		}
+		if l.KindBasis != "" {
+			lr.Notes = append(lr.Notes, l.KindBasis)
+		}
 		if l.IsETF() && l.DividendCurrency != "" && l.TradingCurrency != "" && !strings.EqualFold(l.DividendCurrency, l.TradingCurrency) {
 			lr.Notes = append(lr.Notes, "pays "+strings.ToUpper(l.DividendCurrency)+", trades in "+strings.ToUpper(l.TradingCurrency)+": its income is reinvested as "+strings.ToUpper(l.DividendCurrency)+", and it is the reinvestment line for "+strings.ToUpper(l.TradingCurrency)+" income")
 		}
@@ -265,6 +285,7 @@ func CheckPortfolio(a Allocation, fx FX) Report {
 	r.split()
 	r.caps(a)
 	r.currencies()
+	r.incomeGroups(a)
 	r.fees(a, fx)
 	r.excludedInFunds(a)
 	r.path(a)

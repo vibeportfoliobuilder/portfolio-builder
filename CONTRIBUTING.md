@@ -175,6 +175,20 @@ internal/agent/livetool      search, fetch-url and news tools with citation ledg
 internal/{httpx,cache,store,docfmt,core,dotenv}   transport, raw cache, atomic writes, YAML
 ```
 
+## pb portfolio check and solve
+- **Fund or stock** comes from the data (`pbcli` `lineKind`): `watchlist.yaml`'s kind, else the one
+  folder that holds the name (`data/etfs/<T>` or `data/stocks/<T>`), else the mix's `kind`
+  (`stock`, `etf_dist`, `etf_acc`; `etf` and `fund` read as `etf_dist`). A line the data overrules,
+  or that nothing decides, carries a note (`kind_basis`).
+- **`income_groups:`** (strategy): `{<name>: {tickers, countries, currencies, min_withholding_pct,
+  min_pct, max_pct}}`. A line is a member when it matches any selector; its country is a stock's
+  `country` or a fund's ISIN domicile. One rule per bound (`income_group_<name>_min|_max`) on the
+  group's share of the net income; unset, the rule `income_groups` is skipped.
+- **`excluded_in_funds`** looks through `broker.yaml: fund.top_holdings` only (often the ten
+  largest): a name further down a fund is not seen, so the figure is a lower bound, reported and
+  never capped.
+- `--out /dev/null` (any device or pipe) is written straight through, with no temp file.
+
 ## Agents and skills
 - Skills live once in `.agents/skills/` (Codex and OpenCode read it); `.claude/skills` and
   `.grok/skills` are links to it. Keep a skill's `name` and `description` frontmatter; name no assistant-specific tool

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -36,6 +37,9 @@ is a strategy key; a key you have not set skips its rule and says so:
     per moonshot (moonshot_income_cap_pct);
   - income by currency against currency_income_cap_pct, and every income currency matched by an ETF
     trading in it (a currency in stock_reinvest_currencies is reinvested into its own stocks instead);
+  - income groups (income_groups: a named group's min_pct / max_pct of the net income; a line is a
+    member by ticker, income country (a stock's country, a fund's ISIN domicile), dividend currency
+    or a withholding of at least min_withholding_pct): one rule per bound, income_group_<name>_max;
   - withholding: a paying line with no rate in the packs is flagged and projected gross;
   - fees: the average monthly trading cost at the broker pack's prices, transaction taxes included,
     FX excluded (fee_max_pct);
@@ -45,7 +49,9 @@ is a strategy key; a key you have not set skips its rule and says so:
     income-weighted dividend growth above the mix's inflation after year 10. A stock's dividend
     growth comes from its history (projection_growth_haircut, projection_growth_cap_pct); a line
     with no growth rate is projected at 0% and flagged;
-  - names your strategy excludes (excluded_tickers) inside the funds' published top holdings.
+  - names your strategy excludes (excluded_tickers) inside the funds, reported and not capped. It reads
+    only the top holdings broker.yaml lists (fund.top_holdings, often the ten largest): a name
+    further down a fund is not seen, so the figure is a lower bound;
   - the switch to income at each of switch_years: switch_sell_pct of the growth and all-cap holdings
     (Growth-group or low-yield stocks, growth/all_cap funds) is sold, the payers are kept; the proceeds
     buy the country pack's bonds (in their currency, only at the switch) up to bond_cap_pct of the
@@ -73,8 +79,13 @@ is a strategy key; a key you have not set skips its rule and says so:
     Reports 12 months, min_month, max_month, unplaced_pct with the lines named, and the months below
     target_monthly when it is set.
 The starting yield (gross and net) is reported as a figure and judged by nothing.
+Fund or stock comes from the data, not the mix's word: watchlist.yaml's kind, else the one folder that
+holds the name (data/etfs/<T> or data/stocks/<T>), else the mix's kind (stock, etf_dist, etf_acc;
+"etf" and "fund" read as etf_dist); broker.yaml's distribution policy marks an accumulating fund. A
+line whose kind the data overrules, or that nothing decides, says so in its notes.
 Writes its own file beside the allocation: allocation_<x>.yaml -> check_<x>.yaml, any other
-<name>.yaml -> check_<name>.yaml (so a probe never overwrites another), or the file --out names.
+<name>.yaml -> check_<name>.yaml (so a probe never overwrites another), or the file --out names
+(--out /dev/null writes nothing and leaves no temp file).
 Example:
   pb portfolio check data/runs/<date>/allocation_balanced.yaml --md`,
 		Args: cobra.ExactArgs(1),
@@ -97,7 +108,7 @@ Example:
 			if out == "" {
 				out = checkFileFor(args[0])
 			}
-			if err := store.WriteFileAtomic(out, y); err != nil {
+			if err := writeOutFile(out, y); err != nil {
 				return err
 			}
 			if e.md {
@@ -110,6 +121,23 @@ Example:
 	sw.register(check)
 	c.AddCommand(check)
 	return c
+}
+
+// writeOutFile writes a command's --out file: atomically for a regular path, straight through for
+// a device or pipe (--out /dev/null, /dev/stdout), which has no directory to stage a temp file in.
+func writeOutFile(p string, b []byte) error {
+	if st, err := os.Stat(p); err == nil && !st.Mode().IsRegular() && !st.IsDir() {
+		f, err := os.OpenFile(p, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		if _, err := f.Write(b); err != nil {
+			f.Close()
+			return err
+		}
+		return f.Close()
+	}
+	return store.WriteFileAtomic(p, b)
 }
 
 // checkFileFor is the check's own file beside its allocation: allocation_x.yaml -> check_x.yaml,
@@ -145,19 +173,16 @@ func (e *env) fill(a rules.Allocation) rules.Allocation {
 	for i := range a.Lines {
 		l := &a.Lines[i]
 		dir := dirName(l.Ticker)
-		for _, it := range w.Items {
+		var item *WatchItem
+		for j, it := range w.Items {
 			if strings.EqualFold(it.Ticker, l.Ticker) {
+				item = &w.Items[j]
 				l.TradingCurrency = firstNonEmpty(l.TradingCurrency, it.Currency)
 				l.ISIN = firstNonEmpty(l.ISIN, it.ISIN)
 				l.Country = firstNonEmpty(l.Country, it.Country)
-				if l.Kind == "" && it.Kind == kindETF {
-					l.Kind = rules.KindETFDist
-				}
 			}
 		}
-		if l.Kind == "" {
-			l.Kind = rules.KindStock
-		}
+		l.Kind, l.KindBasis = e.lineKind(*l, item)
 		if l.IsETF() {
 			var ly broker.ETF
 			if ok, _ := e.readYAML(&ly, "etfs", dir, broker.File); ok && ly.Fund != nil {
@@ -219,6 +244,51 @@ func (e *env) fill(a rules.Allocation) rules.Allocation {
 		}
 	}
 	return a
+}
+
+// lineKind decides fund or stock from the data, not from the word the mix uses: the watchlist's
+// kind, else the one folder that holds the name (data/etfs/<T> or data/stocks/<T>), else the kind the
+// mix states. Distributing or accumulating is the mix's, then broker.yaml's (fill). The basis is a
+// note when the data overrules the mix or nothing decides.
+func (e *env) lineKind(l rules.Line, it *WatchItem) (string, string) {
+	stated, known := rules.NormalizeKind(l.Kind)
+	dir := dirName(l.Ticker)
+	isDir := func(parts ...string) bool {
+		st, err := os.Stat(e.path(parts...))
+		return err == nil && st.IsDir()
+	}
+	fund, basis := false, ""
+	switch {
+	case it != nil && (it.Kind == kindETF || it.Kind == kindStock):
+		fund, basis = it.Kind == kindETF, "watchlist.yaml kind "+it.Kind
+	case isDir("etfs", dir) && !isDir("stocks", dir):
+		fund, basis = true, "only data/etfs/"+dir+" holds it"
+	case isDir("stocks", dir) && !isDir("etfs", dir):
+		fund, basis = false, "only data/stocks/"+dir+" holds it"
+	}
+	said := func() string {
+		if strings.TrimSpace(l.Kind) == "" {
+			return "the mix states no kind"
+		}
+		return "the mix states kind " + strconv.Quote(l.Kind)
+	}
+	switch {
+	case basis == "" && known:
+		return stated, ""
+	case basis == "":
+		return rules.KindStock, said() + " and no watchlist entry or data folder decides: checked as a stock; state kind: stock, etf_dist or etf_acc"
+	case fund && (stated == rules.KindETFDist || stated == rules.KindETFAcc):
+		return stated, ""
+	case fund:
+		if stated == rules.KindStock || (!known && l.Kind != "") {
+			return rules.KindETFDist, said() + ", but " + basis + ": checked as a fund"
+		}
+		return rules.KindETFDist, ""
+	case stated == rules.KindStock || l.Kind == "":
+		return rules.KindStock, ""
+	default:
+		return rules.KindStock, said() + ", but " + basis + ": checked as a stock"
+	}
 }
 
 var classCcy = regexp.MustCompile(`(?i)(?:\(|\b(?:acc|accum|dist|inc|a)[ -]+)(USD|EUR|GBP)\)?\b|\b(USD|EUR|GBP)\)\s*(?:dist|acc)`)

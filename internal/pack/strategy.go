@@ -56,9 +56,12 @@ type Strategy struct {
 	ETFIncomeCapPct      *float64           `yaml:"etf_income_cap_pct,omitempty" json:"etf_income_cap_pct,omitempty"`
 	MoonshotIncomeCapPct *float64           `yaml:"moonshot_income_cap_pct,omitempty" json:"moonshot_income_cap_pct,omitempty"`
 	CurrencyIncomeCapPct map[string]float64 `yaml:"currency_income_cap_pct,omitempty" json:"currency_income_cap_pct,omitempty"` // e.g. CAD: 25
-	FeeMaxPct            *float64           `yaml:"fee_max_pct,omitempty" json:"fee_max_pct,omitempty"`                         // monthly trading cost
-	YoCYear10Pct         *float64           `yaml:"yoc_year10_pct,omitempty" json:"yoc_year10_pct,omitempty"`                   // net yield on the start money at year 10
-	PriceGrowthPct       *float64           `yaml:"price_growth_pct,omitempty" json:"price_growth_pct,omitempty"`               // the assumption, and its target
+	// IncomeGroups bound a named group's share of the mix's net income (e.g. the lines taxed hardest
+	// at source): each group lists its members and a min_pct and/or max_pct.
+	IncomeGroups   map[string]IncomeGroup `yaml:"income_groups,omitempty" json:"income_groups,omitempty"`
+	FeeMaxPct      *float64               `yaml:"fee_max_pct,omitempty" json:"fee_max_pct,omitempty"`           // monthly trading cost
+	YoCYear10Pct   *float64               `yaml:"yoc_year10_pct,omitempty" json:"yoc_year10_pct,omitempty"`     // net yield on the start money at year 10
+	PriceGrowthPct *float64               `yaml:"price_growth_pct,omitempty" json:"price_growth_pct,omitempty"` // the assumption, and its target
 	// PriceGrowthTolerancePct is how far under price_growth_pct the weighted assumption may sit.
 	PriceGrowthTolerancePct *float64 `yaml:"price_growth_tolerance_pct,omitempty" json:"price_growth_tolerance_pct,omitempty"`
 	// A dividend growth filled from history is the lowest of the 10-, 5- and 3-year CAGRs times
@@ -97,6 +100,19 @@ type Strategy struct {
 	TerminalGrowthPct *float64 `yaml:"terminal_growth_pct,omitempty" json:"terminal_growth_pct,omitempty"`
 	// Custom holds keys a private layer's own rules read; the engine ignores it.
 	Custom map[string]any `yaml:"custom,omitempty" json:"custom,omitempty"`
+}
+
+// IncomeGroup is one income_groups entry. A line belongs to it when it matches any selector: its
+// ticker, its income country (a stock's country, a fund's domicile from its ISIN), its dividend
+// currency, or a withholding at source of at least MinWithholdingPct. MinPct and MaxPct bound the
+// group's share of the net income, in percent; an unset bound is not judged.
+type IncomeGroup struct {
+	Tickers           []string `yaml:"tickers,omitempty" json:"tickers,omitempty"`
+	Countries         []string `yaml:"countries,omitempty" json:"countries,omitempty"`
+	Currencies        []string `yaml:"currencies,omitempty" json:"currencies,omitempty"`
+	MinWithholdingPct *float64 `yaml:"min_withholding_pct,omitempty" json:"min_withholding_pct,omitempty"`
+	MinPct            *float64 `yaml:"min_pct,omitempty" json:"min_pct,omitempty"`
+	MaxPct            *float64 `yaml:"max_pct,omitempty" json:"max_pct,omitempty"`
 }
 
 // Empty reports a strategy with nothing set.
