@@ -57,8 +57,9 @@ xattr -dr com.apple.quarantine ~/Documents/VibePortfolio
   checks both before fetching, splits a big first run across days or the monthly reset when it has
   to, and never loses data you already have when the quota runs out.
 - **Tavily** (web search): sign up at tavily.com and copy your API key.
-- **Your contact for the SEC** (optional, not a key): the SEC, which publishes US company filings,
-  asks every program that downloads them for a contact. Put your name and email after
+- **Your contact for the SEC** (optional, not a key): the SEC, which publishes the filings of
+  US-listed companies (foreign ones included), asks every program that downloads them for a
+  contact. Put your name and email after
   `SEC_USER_AGENT=`, for example `SEC_USER_AGENT=Jane Doe jane@example.com`. Left empty, the tool
   sends a placeholder address.
 

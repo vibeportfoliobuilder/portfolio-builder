@@ -32,23 +32,22 @@ On Claude with the Artifact tool you may instead publish `data/report/index.html
 **Mind the Eulerpool quota first.** The Free plan has a monthly request quota (its headers state the limit and the reset, the 1st of the month at 00:00 UTC) and a daily limit (100 a day in 2026-12, until 00:00 UTC); a cold watchlist can cost more than either. `./pb ep quota` shows both, free: `quota` (the month, from the vendor's headers) and `today` (this machine's requests on the UTC date, counted here). Before the fetches:
 ```sh
 ./pb ep quota                                    # the month and today, free
-./pb ep fetch --watchlist --estimate             # the requests each step would make; nothing is asked
+./pb ep fetch --watchlist --gaps-only --estimate # after the syncs and pb edgar below: only what they lack; nothing is asked
 ./pb ep etf --watchlist --estimate
 ./pb ep returns --watchlist --estimate
 ```
 When the estimates add up to more than the remaining quota less the reserve (`./pb packs` prints it: `eulerpool.reserve.value`), tell the investor before fetching and offer a split: the stocks now and the rest after the reset (successful answers stay cached for `eulerpool.cache.fundament_days`, default 7, so the second half is cheap), or `--max-requests N` to cap a step. With `eulerpool.daily_limit` set, each `--estimate` also prints `days_at_daily_limit` and `today_room`: a step bigger than today's room runs over several days. Run the same command each day; `--stale-days` and the kept files carry it on. A run spread over days at 100 a day keeps its answers longer with `data/config.yaml: eulerpool: {daily_limit: 100, cache: {quote_hours: 168, fundament_days: 30, max_age_days: 45}}` (the investor's choice). For names fetched before, `./pb ep fetch --watchlist --reported` renews only the names that published results since their file (about 13 requests each instead of 20), and `--stale-days N` skips young files. A `rate_limited` result kept the old file (its line says `kept the file from <as_of>`): carry on with that data and say how old it is. A file built from cached answers dates them: where `fetched` (`financial_data.yaml: fetched`, `sections_fetched.<section>`, a returns block's `fetched`) is older than the run date, say so; `price_as_of` stays the last close. Never retry a quota 429 in a loop: after the reset (daily or monthly), run the step again.
 
-In this order (each `--watchlist` reads `data/watchlist.yaml`; each step feeds the ones after it):
+In this order (each `--watchlist` reads `data/watchlist.yaml`; each step feeds the ones after it). **Connector and SEC data first:** the broker connector's sync, if one is installed (its own skill; it writes `broker.yaml` per name, with the broker's fund yields and any blocks it has, such as price history and dividend payments, and the account files under `data/portfolio/`). A sync that needs a login stops and asks the investor to log in; never type credentials. When it saved earnings-call decks, `./pb calltext --watchlist` writes their text (`earnings_call.txt`) for the CEO filter. Then:
 ```sh
-./pb ep fetch --watchlist            # stocks: financial_data.yaml (~20 Eulerpool requests per name cold)
+./pb edgar --watchlist --facts       # SEC filers (US, 20-F, 40-F), free: filings and red flags, XBRL statements and dividends (edgar_facts.yaml); --insiders adds the Form 4 trades; FFO (and AFFO where the 10-K states it) for REITs
+./pb ep fetch --watchlist --gaps-only --estimate   # Eulerpool only for the sections the strategy's rules still lack (a name with no file: in full)
+./pb ep fetch --watchlist --gaps-only
 ./pb ep etf --watchlist              # funds
 ./pb ep macro --watchlist            # macro.yaml, before derive (FX for the cap bands and the fair values)
+./pb ep returns --watchlist          # 1/5/10y price, total return, dividend growth, worst drawdown (returns.yaml) + benchmark.yaml; after the sync, which holds a fund's yield
 ```
-Then the broker connector's sync, if one is installed (its own skill; it writes `broker.yaml` per name, with the broker's fund yields, and the account files under `data/portfolio/`). A sync that needs a login stops and asks the investor to log in; never type credentials. It runs **before** `ep returns`, which takes a fund's yield from `broker.yaml`. When it saved earnings-call decks, `./pb calltext --watchlist` writes their text (`earnings_call.txt`) for the CEO filter.
-```sh
-./pb ep returns --watchlist           # 1/5/10y price, total return, dividend growth, worst drawdown (returns.yaml) + benchmark.yaml
-./pb edgar <T> [--ffo]               # each US filer (ISIN starts with US); --ffo for REITs: before derive, which reads edgar.yaml for the FFO payout
-```
+The merge (connector, then SEC, then Eulerpool; `data/config.yaml: sources:` may reorder it) is what `pb derive` and the agents read: `./pb get <T> --merged <field…> --source --md` shows a field and where it came from.
 
 Then **the human view** for each stock with no current `data/stocks/<T>/human_view.yaml`: a research connector's sync if one is installed, else a file the investor fills, else the cited web fallback. Likewise for each fund with no current `data/etfs/<T>/human_view.yaml` (the fund block: a Medalist rating and its pillars): a research connector's sync, else the investor's file, else none; no web fallback for a fund unless the page states the rating, its date and the analyst house. The fallback steps and the schema are in `human-view.md` next to this file; read it only when a name needs one.
 
