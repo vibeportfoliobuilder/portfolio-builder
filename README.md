@@ -62,6 +62,17 @@ In the folder, make a copy of the file `.env.example` named `.env` (files starti
 hidden: on a Mac press Cmd+Shift+. in Finder to see them), open it in a text editor and paste
 each key after its `=`. Never paste a key into a chat with the AI.
 
+**A guard against leaked keys.** The folder carries a check that stops the assistant from writing,
+running or committing anything that looks like a key, a token, a cookie or one of your `.env`
+values (it names the kind and the `.env` key, never the value). It needs Python 3 (`python3`; on a
+Mac it comes with the developer tools, which macOS offers to install the first time you type
+`python3`). Claude Code and OpenCode use it on their own. With Codex or any other assistant, and if
+you keep the folder in git, turn on the same check for commits once:
+```sh
+git config core.hooksPath scripts/git-hooks
+```
+Without Python the check is skipped, and nothing else stops working.
+
 **4. Start the assistant in the folder.** In Terminal (Mac/Linux) or PowerShell (Windows):
 ```sh
 cd ~/Documents/VibePortfolio

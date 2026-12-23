@@ -23,6 +23,10 @@ test: ## Run the unit suite (no network, no .env)
 	env -u EULERPOOL_API_KEY -u TAVILY_API_KEY \
 		go test -count=1 ./...
 
+.PHONY: test-scripts
+test-scripts: ## Run the Python tests of scripts/ and the secrets hooks (needs python3, no network)
+	python3 -I -m unittest discover -s scripts -p '*_test.py'
+
 .PHONY: test-live
 test-live: ## Run the live gates with .env (Eulerpool, Tavily, EDGAR, the example screener)
 	$(WITH_ENV) PB_LIVE_EULERPOOL=1 PB_LIVE_TAVILY=1 PB_LIVE_EDGAR=1 PB_LIVE_LIGHTYEAR=1 \

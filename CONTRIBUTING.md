@@ -10,6 +10,12 @@ coding sessions.
   Developers build from source:
 - Go 1.26.2 or later. `make build` → `./pb`; `make test` is hermetic (no network, no `.env`);
   `make test-live` sources `.env` and runs the `PB_LIVE_*` gates (a gate without its key skips).
+- `make test-scripts` runs the Python tests of `scripts/` (`scripts/*_test.py`, unittest, standard
+  library only, no network): the secrets scanner `scripts/secrets-scan.py` and the hooks that call it,
+  `.claude/hooks/secrets-guard.py` (Claude Code's `PreToolUse` hook in `.claude/settings.json`),
+  `.opencode/plugins/pb-secrets-guard.ts` (OpenCode) and the opt-in `scripts/git-hooks/pre-commit`.
+  A hook fails open on its own errors and closed on a hit. A fork's own scanner shapes go in
+  `data/secrets/patterns.txt` (one regex per line, never committed).
 - **Tests are frozen.** Every existing `*_test.go` is a baseline: when something breaks, fix the
   **code** until the unchanged tests pass. New code gets new tests, which are then frozen too.
   Changing a test needs a stated reason in the pull request.
@@ -164,6 +170,7 @@ internal/{httpx,cache,store,docfmt,core,dotenv}   transport, raw cache, atomic w
   glob, grep, edit, shell), and a body naming the `.md` file. A new or renamed agent needs all three files;
   `agents_doc_test.go` keeps them in step. An assistant without subagents runs each file as a prompt
   of its own, in the order AGENTS.md gives.
-- `opencode.jsonc` mirrors `.claude/settings.json`: change both together.
+- `opencode.jsonc` mirrors `.claude/settings.json`: change both together. A hook in
+  `.claude/settings.json` has its OpenCode twin in `.opencode/plugins/` (loaded without a config entry).
 - Prompts never hold an investor's personal facts, a country's rates or a broker's prices: those come
   from the profile and the packs.

@@ -8,5 +8,19 @@
       "Read(./data/**)",
       "Edit(./data/**)"
     ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/secrets-guard.py\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
   }
 }

@@ -1,0 +1,32 @@
+#!/bin/sh
+# pre-commit - scan the staged diff for secrets (scripts/secrets-scan.py) before every commit.
+# Opt in once per clone: git config core.hooksPath scripts/git-hooks
+# A hit stops the commit and names the kind (and the .env key), never the value. Without python3,
+# or if the scanner itself fails, the commit goes ahead with a warning.
+top=$(git rev-parse --show-toplevel) || exit 0
+scanner="$top/scripts/secrets-scan.py"
+if ! command -v python3 >/dev/null 2>&1 || [ ! -f "$scanner" ]; then
+	echo "pre-commit: secrets scan skipped (no python3 or no $scanner)" >&2
+	exit 0
+fi
+out=$(git diff --cached --no-color --no-ext-diff -U0 | python3 -I "$scanner" --root "$top" --diff --label staged 2>&1)
+status=$?
+[ -n "$out" ] && printf '%s\n' "$out" >&2
+case $status in
+0) exit 0 ;;
+2)
+	# Python's own exit 2 (a script it cannot open) has no "blocked:" line.
+	case $out in *blocked:*) ;; *)
+		echo "pre-commit: secrets scan failed; committing anyway" >&2
+		exit 0
+		;;
+	esac
+	echo "pre-commit: commit stopped. Unstage or remove the value (keep secrets in .env or data/secrets/)." >&2
+	echo "pre-commit: if this is a false alarm, commit once with --no-verify." >&2
+	exit 1
+	;;
+*)
+	echo "pre-commit: secrets scan failed (exit $status); committing anyway" >&2
+	exit 0
+	;;
+esac

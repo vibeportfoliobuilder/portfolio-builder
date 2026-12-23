@@ -8,6 +8,10 @@
   // asks, so shell commands and edits ask here too, except the data tool, the build and data/.
   // Reading needs no rule: OpenCode allows it, and asks for .env files on its own.
   // Rules are read in order and the last matching one wins.
+  // The secrets guard (.claude/settings.json's PreToolUse hook) is .opencode/plugins/pb-secrets-guard.ts:
+  // OpenCode loads every file in .opencode/plugins/ itself, so it needs no entry here. It runs
+  // scripts/secrets-scan.py before a write, edit, patch or shell command and stops a call that
+  // carries a secret.
   "permissions": [
     { "action": "shell", "resource": "*", "effect": "ask" },
     { "action": "shell", "resource": "./pb *", "effect": "allow" },
