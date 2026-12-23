@@ -95,6 +95,17 @@ working. A count or figure where 0 is real is written whenever its block is pres
   `{quarterly|annual|dividends|analyst|price|ratios|ownership|insider: <date>}`, the date each
   block was last renewed by a light refresh. The top-level `as_of` stays the date of the last full
   fetch; a block not listed is as old as `as_of`. A full fetch drops the key.
+- `financial_data.yaml: fetched` and `sections_fetched` (same keys as `sections_as_of`), the ETF
+  `financial_data.yaml: fetched` and every returns block's `fetched` (`returns.yaml`, a screen row's
+  `returns`): the date of the oldest Eulerpool answer the block was built from. A long cache lifetime
+  can make it older than `as_of` (which stays the fetch's date; `price_as_of` stays the last close's).
+- `data/config.yaml: eulerpool` (`pack.EulerpoolConfig`, all optional): `reserve` (unset: 50; 0
+  spends to the last request; -1 off), `daily_limit` (unset: no local daily cap) and `cache:
+  {quote_hours, fundament_days, max_age_days}` (unset: 12, 7, 30). `PB_EP_RESERVE` and
+  `PB_EP_DAILY_LIMIT` beat it and a `pb ep` flag beats both; `pb packs` prints what is in force.
+  The quota file (`os.UserCacheDir()/pb/eulerpool/quota.json`, `eulerpool.QuotaState`) keeps the
+  vendor's count, `today: {date, count}` (this machine's attempts on the UTC day) and
+  `last_refusal` (the machine fields of the latest quota 429, never its prose or the key).
 - `data/etfs/<T>/human_view.yaml: fund` (`medalist`, `medalist_as_of`, `people`, `process`,
   `parent`, `star_rating`, `category`, `category_index`, `sustainability`): a fund's human view, in
   its own block since funds have no moat or fair value. `covered` keeps its meaning (an analyst set

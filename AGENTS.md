@@ -63,7 +63,7 @@ mix), in one batch each. /portfolio-run has the steps.
 ./pb facts <T…> --md              ./pb scenario --file <inputs.yaml> --md   ./pb run join --run <date>
 ./pb run section <file.md> <T…>|--summary|--heading <prefix>    ./pb news list <T…> --dedupe --md
 ./pb search "<q>" --ticker T      ./pb fetch-url <url>          ./pb news search|read …
-./pb ep quota                     # Eulerpool's monthly request quota, last seen (free)
+./pb ep quota                     # Eulerpool's quota: the month (headers) and today (counted here), free
 ./pb implied <T…>|--watchlist [--scenarios <inputs.yaml>] --md   # growth the price implies at hurdle_return_pct (not a fair value)
 ./pb run review --last|--run <date> --md   # a past run's names then against now, levels crossed, triggers met
 ```

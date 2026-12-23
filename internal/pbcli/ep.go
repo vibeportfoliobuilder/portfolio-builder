@@ -21,23 +21,40 @@ func epCmd(e *env) *cobra.Command {
 		Short: "Eulerpool: financials, dividends, ETFs, macro and US news (needs EULERPOOL_API_KEY)",
 		Long: `Eulerpool supplies statements, dividends, ratios, estimates, ownership, insiders, prices,
 ETF profiles and holdings, and macro data. Raw responses are cached outside the repository at
-os.UserCacheDir()/pb/eulerpool (200 MB cap, 30-day prune). Pass ISINs where you can: the
-vendor's tickers carry suffixes (VOD.L, VOW3.DE). A name may be given as TICKER=ISIN.
+os.UserCacheDir()/pb/eulerpool (200 MB cap, pruned after cache.max_age_days, default 30). Pass ISINs where
+you can: the vendor's tickers carry suffixes (VOD.L, VOW3.DE). A name may be given as TICKER=ISIN.
 
 The request quota. Eulerpool's Free plan has a monthly quota (1,000 requests in 2026-12; the vendor's
-headers state the current limit) and answers 429 once it is used up; failed calls and cache hits do
-not count. A cold run is about 20 requests per stock (fetch), 5-6 per fund (etf), 7-9 for macro, 1 per
-name for news, 3 per stock and 2 per fund for returns, and about 300 for the screen (returns --screen,
-screen enrich). Every command reports "requests" and the vendor's "quota" (limit, remaining, reset,
-window, as_of: the X-RateLimit headers, which the API enforces; the account portal may count
-differently). pb ep quota prints the last one for free.
+headers state the current limit) and a daily limit (100 a day in 2026-12, until 00:00 UTC), and answers 429
+once either is used up; failed calls and cache hits do not count. A cold run is about 20 requests per stock
+(fetch), 5-6 per fund (etf), 7-9 for macro, 1 per name for news, 3 per stock and 2 per fund for returns, and
+about 300 for the screen (returns --screen, screen enrich). Every command reports "requests", the vendor's
+"quota" (limit, remaining, reset, window, as_of: the X-RateLimit headers, which the API enforces; the account
+portal may count differently) and "today" (this machine's requests on the UTC date, retries included, against
+the daily limit). pb ep quota prints both for free.
   --max-requests N  network requests this run may make, retries included (env PB_EP_MAX_REQUESTS)
-  --reserve N       stop once the last known remaining quota is at or below N (default 50)
-  --estimate        (fetch, etf, returns) count the requests a run would make; nothing is asked or written
+  --reserve N       stop once the last known remaining quota is at or below N (env PB_EP_RESERVE, else
+                    data/config.yaml eulerpool.reserve, else 50; 0 spends to the last request, -1 off)
+  --daily-limit N   refuse a request once this machine counted N today, UTC (env PB_EP_DAILY_LIMIT, else
+                    data/config.yaml eulerpool.daily_limit, else no cap)
+  --max-age D       for this run, a cached answer older than D days is asked again and a younger one
+                    answers, on every route (0: ask everything again)
+  --estimate        (fetch, etf, returns) count the requests a run would make; nothing is asked or written.
+                    With a daily limit it adds days_at_daily_limit and today_room: a step bigger than
+                    today's room runs over several days (run the same command each day; the kept files
+                    and --stale-days carry it on).
+A flag beats the environment, which beats data/config.yaml (pb packs prints the settings in force).
 A 429, or a cap reached, never overwrites a file: the name's previous file stays as it was, its line
-says "kept the file from <as_of>" under "kept", and the report says "rate_limited": true. Once the
-month's quota is used up nothing more is asked in that run. Successful answers stay cached (7 days
-for fundamentals), so the next run after the reset asks only for what is missing.
+says "kept the file from <as_of>" under "kept", and the report says "rate_limited": true. A 429 is a quota
+refusal when its body's code is daily_quota_exceeded, monthly_quota_exceeded or any *_quota_exceeded, when the
+body carries limit and usage, when no requests remain, when Retry-After is beyond 30 s, or when the same body
+comes back on the second retry; after one, nothing more is asked in that run (a daily one also stops later
+runs until 00:00 UTC), and its machine fields are kept for pb ep quota.
+The cache. Successful answers stay cached and answer again within their lifetime (data/config.yaml
+eulerpool.cache): quote_hours (ohlcv, etf/quotes, overview; default 12) and fundament_days (statements,
+dividends, profile, estimates, holdings; default 7); news keeps 6 hours and macro 12. A stock's answer from
+before its last EARNINGS date in broker.yaml is asked again. A file built from cached answers says how old
+they are: "fetched" (and sections_fetched for a light refresh) beside its as_of, "fetched" in a returns block.
 Requests are paced 220 ms apart (the Free plan allows 5 a second); EULERPOOL_PACE_MS overrides it.`,
 	}
 	addEPLimitFlags(c.PersistentFlags(), &e.ep)
@@ -98,7 +115,7 @@ func parallel(ts []target, f func(target) fetchResult) []fetchResult {
 }
 
 func epFetchCmd(e *env) *cobra.Command {
-	var watch, estimate, reported bool
+	var watch, estimate, reported, refresh bool
 	var sectionList string
 	var staleDays int
 	c := &cobra.Command{
@@ -122,6 +139,11 @@ Light refresh, for a name that already has a file:
                    over 100 days old and data over 30 days old. Renews quarterly, dividends, analyst, price
                    and ratios (about 13 requests), and annual when a fiscal year ended after the newest one.
   --stale-days N   skips names whose data to renew is younger than N days.
+  --refresh        (default true with --sections and --reported) the sections' routes are asked again when
+                   their cached answer is from before today (UTC), whatever its lifetime; one from today
+                   still answers, so a step resumed on the same day does not pay twice. --refresh=false lets
+                   the cache lifetimes decide. sections_fetched dates the oldest answer each renewed block used.
+A full fetch writes "fetched": the oldest answer it used, which a long cache lifetime can make older than as_of.
 A 429 or a reached budget in any section keeps the whole old file.
 Examples:
   pb ep fetch KO VOD=GB00BH4HKS39
@@ -157,9 +179,9 @@ Examples:
 				var err error
 				if p := byTicker[t.Ticker]; len(p.sections) > 0 {
 					r.Sections = p.sections
-					d, err = cl.Refresh(cmd.Context(), p.old, p.sections)
+					d, err = cl.Refresh(e.epNameCtx(cmd.Context(), t, refresh), p.old, p.sections)
 				} else {
-					d, err = cl.Fetch(cmd.Context(), t.ID)
+					d, err = cl.Fetch(e.epNameCtx(cmd.Context(), t, false), t.ID)
 				}
 				if estimate {
 					return r
@@ -203,6 +225,7 @@ Examples:
 	c.Flags().StringVar(&sectionList, "sections", "", "renew only these blocks of an existing file: "+strings.Join(eulerpool.Sections, ","))
 	c.Flags().BoolVar(&reported, "reported", false, "only the names with new results since their quarterly data")
 	c.Flags().IntVar(&staleDays, "stale-days", 0, "skip names whose data is younger than N days")
+	c.Flags().BoolVar(&refresh, "refresh", true, "with --sections or --reported: ask again for the sections' routes when their cached answer is from before today (UTC), whatever its lifetime")
 	c.Flags().BoolVar(&estimate, "estimate", false, "count the requests this would make (cache misses); nothing is asked or written")
 	return c
 }

@@ -241,6 +241,8 @@ type Set struct {
 	Language string `json:"language"`
 	// Strategy is the investor's own (data/profile/strategy.yaml); empty until the questionnaire.
 	Strategy Strategy `json:"strategy"`
+	// Eulerpool is data/config.yaml's eulerpool block (eulerpool.go).
+	Eulerpool EulerpoolConfig `json:"eulerpool,omitzero"`
 }
 
 // Config is data/config.yaml: which packs are active and the user's language.
@@ -248,6 +250,8 @@ type Config struct {
 	Country  string `yaml:"country"`
 	Broker   string `yaml:"broker"`
 	Language string `yaml:"language,omitempty"`
+	// Eulerpool is the investor's request settings for the Eulerpool API (eulerpool.go).
+	Eulerpool EulerpoolConfig `yaml:"eulerpool,omitempty"`
 }
 
 // The names used when data/config.yaml is absent.
@@ -325,6 +329,10 @@ func Load(dataDir string) (Set, error) {
 func load(dataDir string, cfg Config) (Set, error) {
 	var s Set
 	s.Language = cfg.Language
+	if err := cfg.Eulerpool.check(); err != nil {
+		return Set{}, err
+	}
+	s.Eulerpool = cfg.Eulerpool
 	if s.Language == "" {
 		s.Language = "en"
 	}

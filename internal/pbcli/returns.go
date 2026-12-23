@@ -53,6 +53,9 @@ ISIN, named in "listing"). Computes per name, in percent a year:
   total_return_pct     1y 5y 10y, each dividend reinvested at its ex-month close, GROSS of withholding
   dividend_growth_pct  1y 3y 5y 10y from fully paid fiscal years (as pb ep fetch)
   yield_pct            stocks: trailing year to the last ex-date over the last close; funds: the broker's
+  fetched              the date of the oldest answer used: a cached series can be older than the run (as_of
+                       stays the last close's date); a stock's answer from before its last EARNINGS date in
+                       broker.yaml is asked again
 A figure that cannot be computed is absent with a one-word reason under n_a ("no history", "no dividend",
 "accumulating", "no source": Eulerpool has no fund distributions, so a distributing fund's total return
 and dividend growth are "no source"; an accumulating fund's total return is its price return).
@@ -156,6 +159,7 @@ func stockScale(currency, mic, exchange string) float64 {
 
 // stockReturns computes one stock's figures from its series.
 func stockReturns(ctx context.Context, cl *eulerpool.Client, isin string, scale float64, now time.Time) (returns.Figures, error) {
+	ctx, log := eulerpool.WithFetchLog(ctx)
 	s, err := cl.StockSeries(ctx, isin, scale)
 	if err != nil {
 		return returns.Figures{}, err
@@ -169,6 +173,7 @@ func stockReturns(ctx context.Context, cl *eulerpool.Client, isin string, scale 
 	}
 	f := returns.Compute(in)
 	f.AsOf, f.Source = s.PriceAsOf, "eulerpool charting/ohlcv + equity/dividends + equity/dividends-by-fy"
+	f.Fetched = log.OldestDay()
 	f.YieldPct = returns.TTMYield(in.Payments, s.LastClose, now)
 	f.Specials = returns.Specials(in.Payments, now)
 	if s.NoCutYears > 0 || s.IncreaseYears > 0 {
@@ -183,6 +188,7 @@ func stockReturns(ctx context.Context, cl *eulerpool.Client, isin string, scale 
 
 // etfReturns computes one fund's figures; yield comes from the broker's fund data (broker.yaml).
 func etfReturns(ctx context.Context, cl *eulerpool.Client, isin string, line eulerpool.Line, acc bool, lyYield *float64) (returns.Figures, error) {
+	ctx, log := eulerpool.WithFetchLog(ctx)
 	s, err := cl.ETFSeriesLine(ctx, isin, line)
 	if err != nil {
 		return returns.Figures{}, err
@@ -193,6 +199,7 @@ func etfReturns(ctx context.Context, cl *eulerpool.Client, isin string, line eul
 	}
 	f := returns.Compute(in)
 	f.AsOf, f.Source = s.PriceAsOf, "eulerpool etf/quotes (no distributions in Eulerpool)"
+	f.Fetched = log.OldestDay()
 	f.Listing = strings.TrimSpace(s.Symbol + " " + s.Currency)
 	switch {
 	case acc:
@@ -290,7 +297,7 @@ func (e *env) namesReturns(ctx context.Context, cl *eulerpool.Client, ts []targe
 			if t.Item != nil {
 				cur, mic, ex = t.Item.Currency, t.Item.MIC, t.Item.Exchange
 			}
-			f, err = stockReturns(ctx, cl, t.ID, stockScale(cur, mic, ex), now)
+			f, err = stockReturns(e.epNameCtx(ctx, t, false), cl, t.ID, stockScale(cur, mic, ex), now)
 		}
 		dir := "stocks"
 		if r.Kind == kindETF {
@@ -354,7 +361,7 @@ func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run strin
 		if c.ISIN == "" || reused[c.ISIN] {
 			return
 		}
-		f, err := stockReturns(ctx, cl, c.ISIN, stockScale(c.Currency, c.MIC, ""), now)
+		f, err := stockReturns(e.epNameCtx(ctx, target{Ticker: c.Ticker}, false), cl, c.ISIN, stockScale(c.Currency, c.MIC, ""), now)
 		if err != nil {
 			fail(c.Ticker, err)
 			if errors.Is(err, eulerpool.ErrNotFound) {

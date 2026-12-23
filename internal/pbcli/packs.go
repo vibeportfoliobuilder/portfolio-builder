@@ -24,6 +24,9 @@ It also prints your strategy (data/profile/strategy.yaml) and strategy_unset: th
 set, whose rules are skipped. The strategy key veto lists the chair's veto flags from a closed set
 (edgar_red_flag_12m, late_filing, dividend_cut_12m, safe_dividend_fail, moat_none, negative_fcf_3y;
 an unknown flag is an error); pb derive writes the hits to derived.yaml vetoes_hit.
+eulerpool is the Eulerpool settings in force, each with where it came from (env, data/config.yaml or
+pb's default; a pb ep flag still beats both for one run): reserve, daily_limit (absent: no local daily
+cap), and the cache lifetimes quote_hours, fundament_days and max_age_days (the prune age).
 --brief prints only what the analysts judge by: the active names and home currency, the withholding
 tables, the transaction taxes, a fee summary and the strategy (no sources, no market_by_country, no
 built-in pack lists).
@@ -33,6 +36,11 @@ Example data/config.yaml:
   country: exampleland
   broker: examplebroker
   language: en
+  eulerpool:                 # optional; every key may be left out
+    reserve: 0               # stop at N requests left this month (unset: 50; 0 spends to the last; -1 off)
+    daily_limit: 100         # refuse once this machine asked N today, UTC (unset: no cap)
+    cache: {quote_hours: 168, fundament_days: 30, max_age_days: 45}   # unset: 12, 7, 30
+Env PB_EP_RESERVE and PB_EP_DAILY_LIMIT beat the eulerpool block; a pb ep flag beats both.
   pb packs --brief`,
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
@@ -40,7 +48,7 @@ Example data/config.yaml:
 			if brief {
 				return e.printJSON(packsBrief(a))
 			}
-			return e.printJSON(map[string]any{
+			out := map[string]any{
 				"active":           map[string]string{"country": a.Country.Name, "currency": a.Country.Currency, "broker": a.Broker.Name, "language": a.Language},
 				"built_in_country": pack.Names("country"),
 				"built_in_broker":  pack.Names("broker"),
@@ -48,7 +56,13 @@ Example data/config.yaml:
 				"broker":           a.Broker,
 				"strategy":         a.Strategy,
 				"strategy_unset":   a.Strategy.Unset(),
-			})
+			}
+			if ep, err := resolveEP(nil); err != nil {
+				out["eulerpool"] = map[string]string{"error": err.Error()}
+			} else {
+				out["eulerpool"] = ep
+			}
+			return e.printJSON(out)
 		},
 	}
 	c.Flags().BoolVar(&brief, "brief", false, "only the active names, currency, withholding, taxes, fees and strategy")

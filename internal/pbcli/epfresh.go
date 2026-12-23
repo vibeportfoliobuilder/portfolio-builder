@@ -6,6 +6,7 @@ package pbcli
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"strings"
 	"time"
@@ -163,4 +164,49 @@ func (e *env) young(days int, parts ...string) (string, bool) {
 	}
 	at, ok := parseDate(doc.AsOf)
 	return doc.AsOf, ok && e.now().UTC().Sub(at) < time.Duration(days)*24*time.Hour
+}
+
+// lastEarnings is the newest EARNINGS time in the name's broker.yaml that is not after now (zero
+// when there is none): results published then make every body fetched before it out of date.
+func (e *env) lastEarnings(ticker string, now time.Time) time.Time {
+	var b broker.Stock
+	if strings.TrimSpace(ticker) == "" {
+		return time.Time{}
+	}
+	if ok, _ := e.readYAML(&b, "stocks", ticker, broker.File); !ok {
+		return time.Time{}
+	}
+	var last time.Time
+	for _, ev := range b.Events {
+		if !strings.EqualFold(ev.Type, "EARNINGS") {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, strings.TrimSpace(ev.Time))
+		if err != nil {
+			d, ok := parseDate(strings.TrimSpace(ev.Time))
+			if !ok {
+				continue
+			}
+			at = d
+		}
+		if !at.After(now) && at.After(last) {
+			last = at
+		}
+	}
+	return last
+}
+
+// epNameCtx is the context one stock's Eulerpool reads run under: a cached body from before its
+// last earnings date (broker.yaml) is out of date, and with refresh one from before today (UTC) is
+// too, whatever its lifetime. A body from today still answers, so a step resumed on the same day
+// does not pay twice.
+func (e *env) epNameCtx(ctx context.Context, t target, refresh bool) context.Context {
+	now := e.now().UTC()
+	nb := e.lastEarnings(t.Ticker, now)
+	if refresh {
+		if today := now.Truncate(24 * time.Hour); today.After(nb) {
+			nb = today
+		}
+	}
+	return eulerpool.WithNotBefore(ctx, nb)
 }
