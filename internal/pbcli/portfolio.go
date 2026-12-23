@@ -22,7 +22,7 @@ import (
 )
 
 func portfolioCmd(e *env) *cobra.Command {
-	c := &cobra.Command{Use: "portfolio", Short: "Check an allocation against the investor profile"}
+	c := &cobra.Command{Use: "portfolio", Short: "Check an allocation against the investor profile, or solve one from targets"}
 	var out string
 	var sw switchFlags
 	check := &cobra.Command{
@@ -120,6 +120,7 @@ Example:
 	check.Flags().StringVar(&out, "out", "", "write the check here instead of check_<name>.yaml beside the allocation")
 	sw.register(check)
 	c.AddCommand(check)
+	c.AddCommand(solveCmd(e))
 	return c
 }
 

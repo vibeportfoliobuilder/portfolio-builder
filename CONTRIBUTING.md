@@ -142,7 +142,7 @@ working. A count or figure where 0 is real is written whenever its block is pres
   `pb implied` reads a REIT's cash-flow view from it; without it that view is a gap.
 
 ## Code rules
-- Imports point downward: `internal/pbcli` → `internal/rules` → `internal/stock/*`, `internal/pack`;
+- Imports point downward: `internal/pbcli` → `internal/rules` → `internal/stock/*`, `internal/pack`, `internal/lp`;
   `internal/report` is rendering only; `internal/source/*` → `internal/{httpx,cache,store,docfmt,core}`.
   Sources never import each other or the CLI.
 - Every output file is written with `docfmt.MarshalYAML` (two-space YAML) through
@@ -163,6 +163,7 @@ internal/pack                country and broker packs; examples/ (made up), pack
 internal/broker              the per-instrument schema a connector writes (broker.yaml)
 internal/rules               the strategy in code: groups, safe dividend, cap bands, withholding,
                              the portfolio check, the yield-on-cost path, the switch to income
+internal/lp                  a small dense LP solver (two-phase simplex, Bland's rule) for pb portfolio solve
 internal/report              pb report build: the page template and its extension slots
 internal/source/eulerpool    Eulerpool API: dossiers, ETFs, macro, news; disk cache
 internal/source/lightyear    Lightyear's public screener (no login): the example screener connector
@@ -188,6 +189,14 @@ internal/{httpx,cache,store,docfmt,core,dotenv}   transport, raw cache, atomic w
   largest): a name further down a fund is not seen, so the figure is a lower bound, reported and
   never capped.
 - `--out /dev/null` (any device or pipe) is written straight through, with no temp file.
+- **`pb portfolio solve`** (`rules.Solve`, on `internal/lp`, a dense two-phase simplex with Bland's
+  rule; no dependency) holds every check rule that is linear in the weights: an income share is
+  `n_i·w_i <= cap·Σ n_j·w_j`. A rule added to the check that is linear belongs in `solver.limits`
+  too, with a test that the solved weights pass it; one that is not goes in `notModelled`. The
+  answer is lexicographic: least total absolute deviation from the targets, then the goal, then the
+  smallest largest deviation; checked limits sit `--margin` inside their bounds so the two-decimal
+  weights pass the check's rounding. Infeasible: a deletion filter leaves a minimal conflicting set,
+  and a bisection per member finds the value it would need with every other limit as it is.
 
 ## Agents and skills
 - Skills live once in `.agents/skills/` (Codex and OpenCode read it); `.claude/skills` and

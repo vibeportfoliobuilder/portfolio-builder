@@ -58,6 +58,7 @@ mix), in one batch each. /portfolio-run has the steps.
 ./pb ep fetch|etf|macro|returns|news …                           ./pb edgar <T> --md ./pb derive … --md
 ./pb watchlist from-picks <file>  ./pb final from-file <file>   ./pb report build
 ./pb portfolio check <allocation.yaml> --md                       ./pb calltext <T…>
+./pb portfolio solve <inputs.yaml> --out <allocation.yaml> --md   # targets -> weights that hold every linear check rule
 ./pb get <file>|<T> <file> <field…>   ./pb get --watchlist <file> <field…> [--tickers T,…] --md
 ./pb facts <T…> --md              ./pb scenario --file <inputs.yaml> --md   ./pb run join --run <date>
 ./pb run section <file.md> <T…>|--summary|--heading <prefix>    ./pb news list <T…> --dedupe --md
