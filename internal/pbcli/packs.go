@@ -21,7 +21,9 @@ func packsCmd(e *env) *cobra.Command {
 suffers at source, a transaction tax on your home market, the bonds the switch to income buys.
 A broker pack is where you buy: fees per market, FX cost, where its withholding differs.
 It also prints your strategy (data/profile/strategy.yaml) and strategy_unset: the keys you have not
-set, whose rules are skipped.
+set, whose rules are skipped. The strategy key veto lists the chair's veto flags from a closed set
+(edgar_red_flag_12m, late_filing, dividend_cut_12m, safe_dividend_fail, moat_none, negative_fcf_3y;
+an unknown flag is an error); pb derive writes the hits to derived.yaml vetoes_hit.
 --brief prints only what the analysts judge by: the active names and home currency, the withholding
 tables, the transaction taxes, a fee summary and the strategy (no sources, no market_by_country, no
 built-in pack lists).

@@ -75,6 +75,13 @@ type Derived struct {
 	// TTMUsed is the trailing-twelve-month block after pb repair, present only when a repair changed
 	// it (data_gaps says which); it replaces financial_data.yaml's ttm.statements for this name.
 	TTMUsed *eulerpool.Statements `yaml:"ttm_used,omitempty" json:"ttm_used,omitempty"`
+	// Coverage grades the data behind the name (fixed definitions, pb derive --help); a C caps the
+	// chair's conviction at Low.
+	Coverage *Coverage `yaml:"coverage,omitempty" json:"coverage,omitempty"`
+	// VetoesHit are the strategy's veto flags this name trips: absent when veto is unset, [] when set
+	// and none trips. VetoesUnchecked are the flags the data could not settle.
+	VetoesHit       *[]VetoHit      `yaml:"vetoes_hit,omitempty" json:"vetoes_hit,omitempty"`
+	VetoesUnchecked []VetoUnchecked `yaml:"vetoes_unchecked,omitempty" json:"vetoes_unchecked,omitempty"`
 }
 
 // HumanViewSummary is human_view.yaml's headline, with the price against fair value.
@@ -193,6 +200,18 @@ an unset key skips its rule ("skipped", saying which key), never a default:
            Debt/FCF. Missing data is "needs_look", never a pass or a fail.
   tax      the withholding the country and broker packs state (pb packs); tiers S/A/B/C are labels.
   caps     mega >=$200B, large $10–200B, mid $2–10B, small <$2B (standard bands).
+  coverage derived.yaml coverage {grade, reasons}, fixed data-quality definitions (not strategy keys):
+           A = human_view.yaml covered with fair_value_as_of within 12 months, at least 5 annual years in
+           financial_data.yaml, and no data_gaps touching the statements or dividends; B = one of those
+           fails; C = two or more fail, or no human_view.yaml. reasons names each failed criterion.
+  vetoes   strategy key veto: [flags] from a closed set (an unknown flag is an error):
+           edgar_red_flag_12m (a red-flag 8-K item in edgar.yaml, filed in the last 12 months),
+           late_filing (edgar.yaml late, or an NT filing in the last 12 months), dividend_cut_12m (a
+           payment of the last 12 months below the one a year earlier, or none since; possible_artifact
+           when the year-ago payment was a special or the ledger's currency differs), safe_dividend_fail
+           (rules.safe_dividend fail), moat_none (the human view's moat is None), negative_fcf_3y (FCF
+           below zero in each of the last three fiscal years). Hits go to vetoes_hit ([] when none),
+           flags the data cannot settle to vetoes_unchecked. Unset key: no vetoes_hit.
 Examples:
   pb derive KO PEP
   pb derive --watchlist --md`,
@@ -336,7 +355,11 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 		edp = &ed
 	}
 	var hv HumanView
-	if ok, _ := e.readYAML(&hv, "stocks", t.Ticker, "human_view.yaml"); ok && hv.IsCovered() {
+	var hvp *HumanView
+	if ok, _ := e.readYAML(&hv, "stocks", t.Ticker, "human_view.yaml"); ok {
+		hvp = &hv
+	}
+	if hvp != nil && hv.IsCovered() {
 		m := &HumanViewSummary{Moat: hv.Moat, MoatTrend: hv.MoatTrend, FairValue: hv.FairValue, Currency: hv.FairValueCurrency, Uncertainty: hv.Uncertainty}
 		if hv.FairValue > 0 && d.Price.Current != nil {
 			if p, note, ok := fx.priceToFairValue(*d.Price.Current, d.PriceCurrency, hv.FairValue, hv.FairValueCurrency); ok {
@@ -373,6 +396,7 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 	}
 	sc := divscore.Compute(scoreInput(d, out, edp, e.benchCloses(), e.now().UTC()))
 	out.DividendSafety = &sc
+	e.chairChecks(&out, d, hvp, edp)
 	return out, nil
 }
 
@@ -596,10 +620,11 @@ func (e *env) deriveMD(ds []Derived, errs []string) error {
 		}
 		rows = append(rows, []string{d.Ticker, d.Name, d.Industry, d.Country + " " + tier + " " + rate + "%", v.CapBand, v.Group,
 			num(d.YieldPct, 2), num(v.NetYieldPct, 2), num(d.DividendGrowth["1y"], 1) + " / " + num(d.DividendGrowth["3y"], 1) + " / " + num(d.DividendGrowth["5y"], 1),
-			num(d.PayoutPct, 0), num(d.DebtToFCF, 1), num(d.PEGY, 2), moat, pfv, d.DividendCurrency, v.Safe, trFlagsText(d.TotalReturnFlags)})
+			num(d.PayoutPct, 0), num(d.DebtToFCF, 1), num(d.PEGY, 2), moat, pfv, d.DividendCurrency, v.Safe, trFlagsText(d.TotalReturnFlags),
+			coverageText(d.Coverage), vetoText(d)})
 	}
 	s := mdTable([]string{"Ticker", "Name", "Industry", "Withholding", "Cap", "Group", "Yield %", "Net %", "Div g 1/3/5y %",
-		"Payout %", "Debt/FCF", "PEGY", "Moat", "P/FV", "Div ccy", "Safe", "TR flags"}, rows)
+		"Payout %", "Debt/FCF", "PEGY", "Moat", "P/FV", "Div ccy", "Safe", "TR flags", "Coverage", "Vetoes"}, rows)
 	if len(errs) > 0 {
 		s += "\nErrors:\n- " + strings.Join(errs, "\n- ") + "\n"
 	}

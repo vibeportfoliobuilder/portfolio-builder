@@ -105,6 +105,17 @@ working. A count or figure where 0 is real is written whenever its block is pres
 - Strategy key `max_pair_correlation` (ρ, -1 to 1): the highest monthly-return correlation two
   lines of a mix may have (`pb portfolio check` rule `max_pair_correlation`; unset: the 5 highest
   pairs are listed under `correlation.top_pairs`, judged by nothing).
+- `derived.yaml: coverage` (`{grade: A|B|C, reasons[]}`, written by `pb derive` for every stock):
+  A when the human view is covered with `fair_value_as_of` within 12 months, `financial_data.yaml`
+  has at least 5 annual years and no `data_gaps` touch the statements or dividends; B when one of
+  those fails; C when two or more fail or there is no `human_view.yaml`. Fixed data-quality
+  definitions, not strategy keys; `reasons` names each failed criterion's file.
+- Strategy key `veto: [flags…]` (closed set `pack.VetoFlags`: `edgar_red_flag_12m`, `late_filing`,
+  `dividend_cut_12m`, `safe_dividend_fail`, `moat_none`, `negative_fcf_3y`; an unknown flag is an
+  error) and `derived.yaml: vetoes_hit` (`[{flag, detail, possible_artifact}]`, `[]` when set and
+  nothing trips, absent when the key is unset) with `vetoes_unchecked` (`[{flag, why}]`, a flag the
+  data could not settle). `possible_artifact` marks a `dividend_cut_12m` that may be a special or
+  an FX move.
 
 ## Code rules
 - Imports point downward: `internal/pbcli` → `internal/rules` → `internal/stock/*`, `internal/pack`;

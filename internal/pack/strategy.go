@@ -88,6 +88,9 @@ type Strategy struct {
 	ExcludedFundWords []string `yaml:"excluded_fund_words,omitempty" json:"excluded_fund_words,omitempty"`
 	// LikedTickers are names the investor wants on every screen whatever the cut.
 	LikedTickers []string `yaml:"liked_tickers,omitempty" json:"liked_tickers,omitempty"`
+	// Veto lists the chair's veto flags, from the closed set VetoFlags; pb derive writes the hits to
+	// derived.yaml vetoes_hit. Unset: no veto is checked.
+	Veto []string `yaml:"veto,omitempty" json:"veto,omitempty"`
 	// Custom holds keys a private layer's own rules read; the engine ignores it.
 	Custom map[string]any `yaml:"custom,omitempty" json:"custom,omitempty"`
 }
@@ -131,6 +134,9 @@ func LoadStrategy(dataDir string) (Strategy, error) {
 	dec.KnownFields(true)
 	if err := dec.Decode(&s); err != nil && !errors.Is(err, io.EOF) {
 		return s, fmt.Errorf("%s: %w (the /profile skill lists every key; a private layer's own keys go under custom:)", p, err)
+	}
+	if err := s.checkVeto(); err != nil {
+		return s, fmt.Errorf("%s: %w", p, err)
 	}
 	return s, nil
 }
