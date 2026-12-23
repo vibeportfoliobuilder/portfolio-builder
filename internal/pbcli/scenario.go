@@ -22,11 +22,14 @@ import (
 
 // ScenarioCase is one case's assumptions, all the agent's: dividend growth and price CAGR in
 // percent a year, and an optional one-off dividend cut of CutPct percent from year CutYear on.
+// RevertYears > 0 is the two-phase path: the price moves to the human view's fair value over that
+// many years, then grows at PriceCAGR.
 type ScenarioCase struct {
-	DivGrowth *float64 `yaml:"div_growth" json:"div_growth"`
-	PriceCAGR *float64 `yaml:"price_cagr" json:"price_cagr"`
-	CutYear   int      `yaml:"cut_year,omitempty" json:"cut_year,omitempty"`
-	CutPct    float64  `yaml:"cut_pct,omitempty" json:"cut_pct,omitempty"`
+	DivGrowth   *float64 `yaml:"div_growth" json:"div_growth"`
+	PriceCAGR   *float64 `yaml:"price_cagr" json:"price_cagr"`
+	CutYear     int      `yaml:"cut_year,omitempty" json:"cut_year,omitempty"`
+	CutPct      float64  `yaml:"cut_pct,omitempty" json:"cut_pct,omitempty"`
+	RevertYears int      `yaml:"revert_years,omitempty" json:"revert_years,omitempty"`
 }
 
 // ScenarioFile is the --file form: many names, each with its cases.
@@ -60,6 +63,12 @@ type ScenarioYear struct {
 	TotalReturnPct *float64 `yaml:"total_return_pct,omitempty" json:"total_return_pct,omitempty"`
 	// TotalReturnCAGRPct is the total return a year, compounded (years 1 on).
 	TotalReturnCAGRPct *float64 `yaml:"total_return_cagr_pct,omitempty" json:"total_return_cagr_pct,omitempty"`
+	// The home-currency columns (ScenarioOut.Home): the price, net yield on cost, cumulative net
+	// dividends and total return after the broker's FX cost on the way in and out, at today's rate.
+	PriceHome          *float64 `yaml:"price_home,omitempty" json:"price_home,omitempty"`
+	NetYoCHomePct      *float64 `yaml:"net_yoc_home_pct,omitempty" json:"net_yoc_home_pct,omitempty"`
+	CumNetDivHome      *float64 `yaml:"cum_net_dividends_home,omitempty" json:"cum_net_dividends_home,omitempty"`
+	TotalReturnHomePct *float64 `yaml:"total_return_home_pct,omitempty" json:"total_return_home_pct,omitempty"`
 }
 
 // ScenarioResult is one case's path.
@@ -71,20 +80,28 @@ type ScenarioResult struct {
 
 // ScenarioOut is one name's output: the start values with their sources, references and every case.
 type ScenarioOut struct {
-	Ticker         string           `yaml:"ticker" json:"ticker"`
-	Price          *StartValue      `yaml:"price" json:"price"`
-	DPS            *StartValue      `yaml:"dps,omitempty" json:"dps,omitempty"`
-	WithholdingPct *StartValue      `yaml:"withholding_pct,omitempty" json:"withholding_pct,omitempty"`
-	References     []string         `yaml:"references,omitempty" json:"references,omitempty"`
-	Gaps           []string         `yaml:"data_gaps,omitempty" json:"data_gaps,omitempty"`
-	Cases          []ScenarioResult `yaml:"cases" json:"cases"`
+	Ticker         string      `yaml:"ticker" json:"ticker"`
+	Kind           string      `yaml:"kind,omitempty" json:"kind,omitempty"`
+	Price          *StartValue `yaml:"price" json:"price"`
+	DPS            *StartValue `yaml:"dps,omitempty" json:"dps,omitempty"`
+	WithholdingPct *StartValue `yaml:"withholding_pct,omitempty" json:"withholding_pct,omitempty"`
+	// FairValue is the human view's fair value in the price's currency, for revert_years.
+	FairValue *StartValue `yaml:"fair_value,omitempty" json:"fair_value,omitempty"`
+	// Home is the home-currency view, present when the price is in another currency.
+	Home       *ScenarioHome    `yaml:"home,omitempty" json:"home,omitempty"`
+	References []string         `yaml:"references,omitempty" json:"references,omitempty"`
+	Gaps       []string         `yaml:"data_gaps,omitempty" json:"data_gaps,omitempty"`
+	Cases      []ScenarioResult `yaml:"cases" json:"cases"`
 }
 
 // scenarioConvention is printed with every result, so the agent can state the arithmetic.
 const scenarioConvention = "price(n) = price(0) × (1 + price_cagr)^n; dps(n) = dps(0) × (1 + div_growth)^(n−1) for n ≥ 1 " +
 	"(year 1 earns today's run rate, as derived.yaml yoc_path does), times (1 − cut_pct) from cut_year on; " +
 	"yield on cost = dps(n) / price(0); net = gross × (1 − withholding); cumulative net dividends are years 1..n, " +
-	"not reinvested; total return = (price(n) + cumulative net dividends) / price(0) − 1, and a year (1 + total return)^(1/n) − 1."
+	"not reinvested; total return = (price(n) + cumulative net dividends) / price(0) − 1, and a year (1 + total return)^(1/n) − 1. " +
+	"With revert_years R: price(n) = price(0) × (fair value / price(0))^(n/R) for n ≤ R, then fair value × (1 + price_cagr)^(n−R). " +
+	"Home columns (a price in another currency than the country pack's): at today's macro.yaml rate, the buy costs fx_cost_pct more, " +
+	"each net dividend and the year's value convert back at fx_cost_pct less."
 
 // parseCase reads "bull:div_growth=6,price_cagr=8,cut_year=3,cut_pct=25".
 func parseCase(s string) (string, ScenarioCase, error) {
@@ -112,8 +129,10 @@ func parseCase(s string) (string, ScenarioCase, error) {
 			c.CutYear = int(f)
 		case "cut_pct":
 			c.CutPct = f
+		case "revert_years":
+			c.RevertYears = int(f)
 		default:
-			return "", c, fmt.Errorf("--case %s: unknown key %q (div_growth, price_cagr, cut_year, cut_pct)", name, k)
+			return "", c, fmt.Errorf("--case %s: unknown key %q (div_growth, price_cagr, cut_year, cut_pct, revert_years)", name, k)
 		}
 	}
 	return name, c, nil
@@ -130,6 +149,8 @@ func (c ScenarioCase) check(name string, years int) error {
 		return fmt.Errorf("case %s: cut_pct %g is not 0..100", name, c.CutPct)
 	case c.CutPct > 0 && (c.CutYear < 1 || c.CutYear > years):
 		return fmt.Errorf("case %s: cut_year %d is not 1..%d", name, c.CutYear, years)
+	case c.RevertYears < 0 || c.RevertYears > years:
+		return fmt.Errorf("case %s: revert_years %d is not 0..%d", name, c.RevertYears, years)
 	}
 	return nil
 }
@@ -148,14 +169,26 @@ func scenarioYears(years int) []int {
 	return out
 }
 
-// projectCase compounds one case from the start values; dps and wh are nil when the data lacks them.
-func projectCase(price float64, dps, wh *float64, c ScenarioCase, years int) []ScenarioYear {
+// projectCase compounds one case from the start values; dps and wh are nil when the data lacks them,
+// fv (the fair value in the price's currency) when there is none, home when the price is in the home
+// currency.
+func projectCase(price float64, dps, wh *float64, c ScenarioCase, years int, fv *float64, home *ScenarioHome) []ScenarioYear {
 	g, pc := *c.DivGrowth/100, *c.PriceCAGR/100
 	show := scenarioYears(years)
+	priceAt := func(n int) float64 {
+		if c.RevertYears > 0 && fv != nil {
+			r := float64(c.RevertYears)
+			if float64(n) <= r {
+				return price * math.Pow(*fv/price, float64(n)/r)
+			}
+			return *fv * math.Pow(1+pc, float64(n)-r)
+		}
+		return price * math.Pow(1+pc, float64(n))
+	}
 	var out []ScenarioYear
 	cum := 0.0
 	for n := 0; n <= years; n++ {
-		y := ScenarioYear{Year: n, Price: roundN(price*math.Pow(1+pc, float64(n)), 2)}
+		y := ScenarioYear{Year: n, Price: roundN(priceAt(n), 2)}
 		if dps != nil {
 			d := *dps
 			if n >= 1 {
@@ -173,12 +206,13 @@ func projectCase(price float64, dps, wh *float64, c ScenarioCase, years int) []S
 				}
 				y.NetYoCPct = ptr(roundN(net/price*100, 2))
 				y.CumNetDiv = ptr(roundN(cum, 2))
-				y.TotalReturnPct = ptr(roundN(((price*math.Pow(1+pc, float64(n))+cum)/price-1)*100, 1))
+				y.TotalReturnPct = ptr(roundN(((priceAt(n)+cum)/price-1)*100, 1))
 			}
 		}
 		if dps == nil || wh == nil {
-			y.TotalReturnPct = ptr(roundN((math.Pow(1+pc, float64(n))-1)*100, 1))
+			y.TotalReturnPct = ptr(roundN((priceAt(n)/price-1)*100, 1))
 		}
+		home.year(&y, price, priceAt(n), cum, dps != nil && wh != nil)
 		if tr := y.TotalReturnPct; n >= 1 && *tr > -100 {
 			y.TotalReturnCAGRPct = ptr(roundN((math.Pow(1+*tr/100, 1/float64(n))-1)*100, 2))
 		}
@@ -199,6 +233,9 @@ func ptr(v float64) *float64 { return &v }
 // scenarioStart reads a stock's start values: price and withholding from derived.yaml, the
 // dividend per share from financial_data.yaml (in the price's currency, else derived yield × price).
 func (e *env) scenarioStart(ticker string) (ScenarioOut, error) {
+	if e.scenarioIsFund(ticker) {
+		return e.scenarioFundStart(ticker)
+	}
 	out := ScenarioOut{Ticker: ticker}
 	var d Derived
 	okD, err := e.readYAML(&d, "stocks", ticker, "derived.yaml")
@@ -249,6 +286,7 @@ func (e *env) scenarioStart(ticker string) (ScenarioOut, error) {
 	if hv := d.HumanView; hv != nil && hv.FairValue > 0 {
 		out.References = append(out.References, fmt.Sprintf("derived.yaml human_view.fair_value %g %s", hv.FairValue, hv.Currency))
 	}
+	out.FairValue = scenarioFairValue(d, ccy)
 	return out, nil
 }
 
@@ -281,6 +319,11 @@ func (e *env) runScenario(ticker string, cases map[string]ScenarioCase, years in
 	if err != nil {
 		return out, err
 	}
+	home, gap := e.scenarioHome(out.Price.Currency)
+	out.Home = home
+	if gap != "" {
+		out.Gaps = append(out.Gaps, gap)
+	}
 	var dps, wh *float64
 	if out.DPS != nil {
 		dps = &out.DPS.Value
@@ -293,7 +336,14 @@ func (e *env) runScenario(ticker string, cases map[string]ScenarioCase, years in
 		if err := c.check(k, years); err != nil {
 			return out, fmt.Errorf("%s: %w", out.Ticker, err)
 		}
-		out.Cases = append(out.Cases, ScenarioResult{Case: k, Assumptions: c, Years: projectCase(out.Price.Value, dps, wh, c, years)})
+		var fv *float64
+		if out.FairValue != nil {
+			fv = &out.FairValue.Value
+		}
+		if c.RevertYears > 0 && fv == nil {
+			return out, fmt.Errorf("%s: case %s: revert_years needs the human view's fair value in the price's currency (derived.yaml human_view.fair_value_in_price_currency; run pb derive): DATA UNAVAILABLE", out.Ticker, k)
+		}
+		out.Cases = append(out.Cases, ScenarioResult{Case: k, Assumptions: c, Years: projectCase(out.Price.Value, dps, wh, c, years, fv, out.Home)})
 	}
 	return out, nil
 }
@@ -303,16 +353,26 @@ func scenarioCmd(e *env) *cobra.Command {
 	var file string
 	var years int
 	c := &cobra.Command{
-		Use:   "scenario <TICKER ...> --case name:div_growth=..,price_cagr=..[,cut_year=..,cut_pct=..] ... | --file assumptions.yaml",
+		Use:   "scenario <TICKER ...> --case name:div_growth=..,price_cagr=..[,cut_year=..,cut_pct=..,revert_years=..] ... | --file assumptions.yaml",
 		Short: "Compound the agent's bull/base/bear assumptions from the data's start price, dividend and withholding",
 		Long: `A calculator for the scenario analyst: the assumptions are yours, the start values and the arithmetic
 are pb's. Start values: price from derived.yaml (else financial_data.yaml price.current), dividend per
 share from financial_data.yaml dividend_history.ttm_per_share (derived.yaml yield_pct × price when the
 ledger is in another currency), withholding from derived.yaml rules.withholding.rate_pct; each is
-printed with its source. Per case, years 0, 1, 3, 5 and 10 (and the horizon): price, dividend per
-share, gross and net yield on cost, cumulative net dividends (not reinvested) and total return.
+printed with its source. A fund (files under data/etfs/<T>/ only): price and its currency from
+data/etfs/<T>/financial_data.yaml (the listed line's), the start dividend from broker.yaml's
+distributions of the last 12 months, else fund.yield_pct × price, else returns.yaml yield_pct × price,
+withholding from the country pack's fund rate for its domicile; an accumulating fund has no dividend
+columns. Per case, years 0, 1, 3, 5 and 10 (and the horizon): price, dividend per share, gross and net
+yield on cost, cumulative net dividends (not reinvested) and total return.
 Case keys: div_growth and price_cagr (percent a year, required), cut_year and cut_pct (a one-off
-dividend cut from that year on; growth goes on from the cut level). No network; writes nothing.
+dividend cut from that year on; growth goes on from the cut level), revert_years (the two-phase path:
+the price moves to the human view's fair value, derived.yaml human_view.fair_value_in_price_currency,
+over that many years, then grows at price_cagr; a stock without a fair value is refused).
+When the price is not in the home currency (the country pack's), each year also shows the price, the
+net yield on cost, the cumulative net dividends and the total return in the home currency, at today's
+data/macro.yaml rate with the broker pack's fx_cost_pct on the buy, each dividend and the sale.
+No network; writes nothing.
 The --file form takes many names:
   years: 10
   names:
@@ -321,6 +381,7 @@ The --file form takes many names:
       bull: {div_growth: 6, price_cagr: 7}
       base: {div_growth: 4.5, price_cagr: 4}
       bear: {div_growth: 1, price_cagr: -1, cut_year: 3, cut_pct: 20}
+      revert: {div_growth: 4.5, price_cagr: 4, revert_years: 3}
 Examples:
   pb scenario KO --case bull:div_growth=6,price_cagr=7 --case base:div_growth=4.5,price_cagr=4 --case bear:div_growth=1,price_cagr=-1,cut_year=3,cut_pct=20 --md
   pb scenario --file data/runs/2026-11-27/scenario_inputs.yaml --md`,
@@ -388,7 +449,7 @@ Examples:
 			return err
 		},
 	}
-	c.Flags().StringArrayVar(&caseArgs, "case", nil, "name:div_growth=..,price_cagr=..[,cut_year=..,cut_pct=..] (repeat per case)")
+	c.Flags().StringArrayVar(&caseArgs, "case", nil, "name:div_growth=..,price_cagr=..[,cut_year=..,cut_pct=..,revert_years=..] (repeat per case)")
 	c.Flags().StringVar(&file, "file", "", "a YAML file of names and their cases")
 	c.Flags().IntVar(&years, "years", 10, "horizon in years")
 	return c
@@ -412,6 +473,12 @@ func scenarioMarkdown(outs []ScenarioOut) string {
 		if o.WithholdingPct != nil {
 			fmt.Fprintf(&b, "- withholding %g%% (%s)\n", o.WithholdingPct.Value, o.WithholdingPct.Source)
 		}
+		if o.FairValue != nil {
+			fmt.Fprintf(&b, "- fair value %g %s (%s)\n", o.FairValue.Value, o.FairValue.Currency, o.FairValue.Source)
+		}
+		if h := o.Home; h != nil {
+			fmt.Fprintf(&b, "- home currency %s: rate %g (%s), FX cost %g%% (%s); %s\n", h.Currency, h.Rate, h.RateSource, h.FXCostPct, h.FXCostSource, h.Note)
+		}
 		if len(o.References) > 0 {
 			fmt.Fprintf(&b, "- for reference: %s\n", strings.Join(o.References, "; "))
 		}
@@ -424,16 +491,27 @@ func scenarioMarkdown(outs []ScenarioOut) string {
 			if c.Assumptions.CutPct > 0 {
 				a += fmt.Sprintf(", cut %g%% in y%d", c.Assumptions.CutPct, c.Assumptions.CutYear)
 			}
+			if c.Assumptions.RevertYears > 0 {
+				a += fmt.Sprintf(", to fair value in %dy", c.Assumptions.RevertYears)
+			}
 			for i, y := range c.Years {
 				name := ""
 				if i == 0 {
 					name = c.Case + " (" + a + ")"
 				}
-				rows = append(rows, []string{name, strconv.Itoa(y.Year), strconv.FormatFloat(y.Price, 'f', 2, 64), f(y.DPS, 4),
-					f(y.GrossYoCPct, 2), f(y.NetYoCPct, 2), f(y.CumNetDiv, 2), f(y.TotalReturnPct, 1), f(y.TotalReturnCAGRPct, 2)})
+				row := []string{name, strconv.Itoa(y.Year), strconv.FormatFloat(y.Price, 'f', 2, 64), f(y.DPS, 4),
+					f(y.GrossYoCPct, 2), f(y.NetYoCPct, 2), f(y.CumNetDiv, 2), f(y.TotalReturnPct, 1), f(y.TotalReturnCAGRPct, 2)}
+				if o.Home != nil {
+					row = append(row, f(y.PriceHome, 2), f(y.NetYoCHomePct, 2), f(y.CumNetDivHome, 2), f(y.TotalReturnHomePct, 1))
+				}
+				rows = append(rows, row)
 			}
 		}
-		b.WriteString(mdTable([]string{"Case", "Year", "Price", "DPS", "YoC gross %", "YoC net %", "Cum. net div", "Total return %", "TR a year %"}, rows))
+		head := []string{"Case", "Year", "Price", "DPS", "YoC gross %", "YoC net %", "Cum. net div", "Total return %", "TR a year %"}
+		if h := o.Home; h != nil {
+			head = append(head, "Price "+h.Currency, "YoC net "+h.Currency+" %", "Cum. net div "+h.Currency, "Total return "+h.Currency+" %")
+		}
+		b.WriteString(mdTable(head, rows))
 		b.WriteString("\n")
 	}
 	b.WriteString("Convention: " + scenarioConvention + "\n")
