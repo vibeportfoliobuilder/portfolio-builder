@@ -23,6 +23,8 @@ type NewsLine struct {
 	Publisher string   `yaml:"publisher" json:"publisher"`
 	Headline  string   `yaml:"headline" json:"headline"`
 	Also      []string `yaml:"also,omitempty" json:"also,omitempty"`
+	// Class labels a fund's item of another share class (newsclass.go).
+	Class string `yaml:"class,omitempty" json:"class,omitempty"`
 }
 
 // NewsListing is one name's listing: what was in the file, what is shown and what was left out.
@@ -33,6 +35,8 @@ type NewsListing struct {
 	Shown   int            `yaml:"shown" json:"shown"`
 	Dropped map[string]int `yaml:"dropped,omitempty" json:"dropped,omitempty"`
 	Items   []NewsLine     `yaml:"items" json:"items"`
+	// ShareClass is a fund's ISIN, the class its items are checked against.
+	ShareClass string `yaml:"share_class,omitempty" json:"share_class,omitempty"`
 }
 
 // Reasons a row is left out of a listing; each is counted, never silent.
@@ -159,6 +163,10 @@ others after "also:" with their ids; it also drops noise that says nothing about
 IB Market Signals price and volume signals, order-imbalance notices, listicles ("3 Dividend Kings
 to Buy", "How many shares of X you'd need", "If you invested $..."), and vendor sector or industry
 reports. Every row left out is counted under its reason; run without --dedupe to see them all.
+For a fund, an item of another share class (the feed tagged another ISIN, or the headline names a
+US exchange listing for a fund domiciled elsewhere, or a UCITS line for a US fund) is labelled
+"another share class (…)", and --dedupe drops it (counted): its news and distributions are not
+this line's. The fund's ISIN (watchlist, else broker.yaml fund.isin) is printed as share_class.
 --tickers narrows the names (with --watchlist: the watchlist names among them).
 Examples:
   pb news list KO --dedupe --since 2026-10-01 --md
@@ -193,9 +201,23 @@ Examples:
 				if err != nil {
 					return err
 				}
-				items, dropped := listNews(l.Items, newsOpts{Since: since, Limit: limit, Dedupe: dedupe})
+				rows, isin, classDropped, labels := l.Items, "", map[string]int{}, map[string]string(nil)
+				if e.isFund(t) {
+					isin = e.fundISIN(t)
+					rows, labels = splitClasses(rows, isin, dedupe, classDropped)
+				}
+				items, dropped := listNews(rows, newsOpts{Since: since, Limit: limit, Dedupe: dedupe})
+				for i := range items {
+					items[i].Class = labels[items[i].ID]
+				}
+				for k, n := range classDropped {
+					if dropped == nil {
+						dropped = map[string]int{}
+					}
+					dropped[k] += n
+				}
 				out = append(out, NewsListing{Ticker: t.Ticker, File: filepath.Join(dir, livetool.NewsLedgerFile), Total: len(l.Items),
-					Shown: len(items), Dropped: dropped, Items: items})
+					Shown: len(items), Dropped: dropped, Items: items, ShareClass: isin})
 			}
 			if !e.md {
 				return e.printJSON(map[string]any{"names": out})
@@ -220,6 +242,7 @@ func newsListMarkdown(ls []NewsListing) string {
 		if l.Total == 0 {
 			b.WriteString("No saved headlines: the news is DATA UNAVAILABLE until a sync or pb news search saves some.\n")
 		}
+		b.WriteString(classNote(l))
 		if len(l.Dropped) > 0 {
 			keys := make([]string, 0, len(l.Dropped))
 			for k := range l.Dropped {
@@ -236,6 +259,9 @@ func newsListMarkdown(ls []NewsListing) string {
 			fmt.Fprintf(&b, "%s %s %s: %s", it.ID, it.Date, it.Publisher, it.Headline)
 			if len(it.Also) > 0 {
 				fmt.Fprintf(&b, " (also: %s)", strings.Join(it.Also, ", "))
+			}
+			if it.Class != "" {
+				fmt.Fprintf(&b, " [%s]", it.Class)
 			}
 			b.WriteString("\n")
 		}

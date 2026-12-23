@@ -8,10 +8,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/source/eulerpool"
 )
+
+// isinLike is an ISIN's shape: two letters, nine letters or digits, a check digit.
+var isinLike = regexp.MustCompile(`^[A-Za-z]{2}[A-Za-z0-9]{9}[0-9]$`)
 
 // maxNewsPages bounds one walk. A heavily covered name runs about fifty items a
 // day so this is weeks of history for most and a day or two for the busiest.
@@ -93,6 +98,12 @@ func (f Feeds) walkEulerpool(ctx context.Context, symbol string) ([]NewsRecord, 
 		return nil, err
 	}
 	out := make([]NewsRecord, 0, len(items))
+	// Asked by ISIN, the feed's items are that security's: tag them, so a fund's other share class
+	// can be told apart (pb news list).
+	isin := ""
+	if isinLike.MatchString(symbol) {
+		isin = strings.ToUpper(symbol)
+	}
 	for _, it := range items {
 		sum := sha256.Sum256([]byte(it.URL))
 		out = append(out, NewsRecord{
@@ -102,6 +113,7 @@ func (f Feeds) walkEulerpool(ctx context.Context, symbol string) ([]NewsRecord, 
 			Headline:    it.Headline,
 			PublishedAt: it.Date,
 			URL:         it.URL,
+			ISIN:        isin,
 		})
 	}
 	return out, nil

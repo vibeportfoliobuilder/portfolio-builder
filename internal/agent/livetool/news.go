@@ -55,6 +55,8 @@ type NewsRecord struct {
 	RetrievedAt string   `yaml:"retrieved_at,omitempty"`
 	URL         string   `yaml:"url,omitempty"`
 	Related     []string `yaml:"related_tickers,omitempty"`
+	// ISIN is the security the feed tagged the item with, when it states one (a fund's share class).
+	ISIN string `yaml:"isin,omitempty"`
 }
 
 // key is what a record is deduped on: the pipe plus the vendor's own id.
