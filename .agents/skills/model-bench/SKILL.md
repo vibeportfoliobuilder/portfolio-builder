@@ -47,7 +47,7 @@ python3 scripts/bench/run_step.py --sandbox <sandbox> --step 1-moat --agent moat
 
 ## 3. Score
 1. **Labels:** `python3 scripts/bench/score.py score --run-date <date> --reference data/runs/<date> --out data/bench/<today> <label>=<sandbox> …` (one `label=sandbox` per run; runs with the same label are one model). Per step: **stability** (share of names on which every run of a model gives the same label: verdict, moat, CEO, news class, fit action), **agreement** with the reference run's labels, the mixes' weight spread and failing rules, cost, tokens, model calls, minutes and blocked calls. A label ending in `*` was guessed from the text: read that section before trusting it. `./pb run compare <a> <b> --md` lists the disagreements between two versions of one file name by name.
-2. **Blind review**, one reviewer subagent per step (ask the investor before starting them, as AGENTS.md says for subagents):
+2. **Blind review**, one reviewer subagent per step (ask before starting them as `data/config.yaml: run.ask_before` says; `./pb packs` prints it):
    ```sh
    python3 scripts/bench/blind.py pack --out data/bench/<today>/blind/<step> --names T1,T2,… <version>=<file> …
    ```

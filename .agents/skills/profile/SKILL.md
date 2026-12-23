@@ -18,7 +18,7 @@ description: Writes or updates data/profile/investor_profile.md and strategy.yam
 
 ## First session: setup
 No `data/profile/investor_profile.md` yet means a first session. In order:
-1. Ask the language, and write `data/config.yaml`: `country`, `broker`, `language`.
+1. Ask the language, and write `data/config.yaml`: `country`, `broker`, `language`. Its other blocks are optional, written only when the investor asks for them (`./pb packs --help` shows each): `run:` (`batch_size`, `parallel_batches`, `ask_before`: how a run batches the agents and when it asks), `eulerpool:` (`reserve`, `daily_limit`, `cache` lifetimes: living within a free plan's daily limit) and `models:` (the model per analyst; `./pb models apply` writes it into the agent files, /model-bench tests a model first). Left out, each keeps pb's behaviour today.
 2. The questionnaire below, one topic per batch, then the first profile and the strategy file
    (`data/profile/strategy.yaml`: every limit the code judges by, including the money: `start_amount`,
    `monthly`, `target_monthly`, `higher_monthly`; nothing has a default, so an unset limit skips its
@@ -33,8 +33,8 @@ No `data/profile/investor_profile.md` yet means a first session. In order:
 With no profile yet, ask the questionnaire (the Q1–Q38 list in /portfolio-builder, step a), in the language `./pb packs` names, one topic per batch: situation, goals, risk, structure, the future, sectors, process. Save the user's answers verbatim to `data/profile/raw/user_answers.md`, then write the first profile from them with the steps below (step 1 has no old file to read; show the whole file instead of a diff).
 
 ## The strategy file: the numbers the code judges by
-`data/profile/strategy.yaml` holds every limit `pb` applies, and **nothing has a default**: a rule
-whose limit is unset is skipped and says so. Write it with the profile, from the user's own answers
+`data/profile/strategy.yaml` holds every limit `pb` applies, and **no limit has a default**: a rule
+whose limit is unset is skipped and says so (the process sizes, last below, are the one exception). Write it with the profile, from the user's own answers
 only (the questionnaire's structure, sectors and process topics), and show it with the profile diff.
 Its keys (all optional; percent unless named; `./pb packs` prints `strategy_unset`, the keys still open).
 A misspelled key is an error, so copy the names exactly:
@@ -48,6 +48,18 @@ A misspelled key is an error, so copy the names exactly:
 - portfolio: `etf_min_pct`, `etf_max_pct`, `weight_cap_pct`, `income_cap_pct`, `etf_income_cap_pct`,
   `moonshot_income_cap_pct`, `currency_income_cap_pct` (a map, e.g. `{CAD: 25}`), `fee_max_pct`,
   `yoc_year10_pct`, `price_growth_pct`, `price_growth_tolerance_pct`;
+- income groups: `income_groups`, a map of named groups, each `{tickers, countries, currencies,
+  min_withholding_pct, min_pct, max_pct}`: a line belongs by ticker, income country, dividend currency
+  or a withholding of at least `min_withholding_pct`, and `min_pct` / `max_pct` bound the group's share
+  of the net income (e.g. `high_tax: {min_withholding_pct: N, max_pct: N}`). It replaces a cap on
+  income from one country that was tested by hand;
+- correlation: `max_pair_correlation`, the highest correlation ρ (−1 to 1) of monthly returns two lines
+  may have; unset, the check lists the five highest pairs, judged by nothing;
+- the chair's vetoes: `veto`, a list from a closed set (`edgar_red_flag_12m`, `late_filing`,
+  `dividend_cut_12m`, `safe_dividend_fail`, `moat_none`, `negative_fcf_3y`; `./pb derive --help` says
+  what each means): a name that trips one is PASS at the chair; unset, there are no vetoes;
+- the implied growth (`pb implied`): `hurdle_return_pct`, the total return a year the investor asks of
+  a stock (its discount rate), and `terminal_growth_pct`, the growth after year 10 in its two-stage view;
 - the projection: `projection_growth_haircut` (a factor, e.g. 0.75) and `projection_growth_cap_pct`
   (what a dividend growth read from history is shrunk by and capped at; unset: none), and
   `stock_reinvest_currencies` (a list: currencies whose dividends go back into the stocks bought in
@@ -56,6 +68,12 @@ A misspelled key is an error, so copy the names exactly:
 - buying on weakness: `double_down_etf_drop_pct`, `double_down_stock_drop_pct`, `double_down_multiple`;
 - the screen: `income_currencies` (a list), `excluded_tickers` (a map: ticker to why; also looked for
   inside the funds), `excluded_fund_words` (a list, e.g. `bond`), `liked_tickers` (a list);
+- the process sizes, which are not limits: an unset one is today's value, never a skipped rule, and
+  is not listed in `strategy_unset` (`./pb packs` prints each under `run_sizes`): `screen_stocks`,
+  `screen_funds` (the rows the screen drafts), `screen_deep_stocks`, `screen_deep_funds` (the rows that
+  get Eulerpool data in a two-stage screen; unset, every row), `screen_deep_peers_per_sector` (the
+  next-ranked stocks per stage-2 sector kept as peers), and the ranges `{min: N, max: N}`
+  `watchlist_stocks`, `watchlist_funds` (the picks at gate 1) and `final_names` (the names at gate 2);
 - `custom:` holds keys a private layer's own rules read (anything else is an error).
 When the user has no view on a number, ask once; if they still have none, leave the key out and
 list it in profile §10 ("not yet settled"). Never copy a number from an example, a memory or another
