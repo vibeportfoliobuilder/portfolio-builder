@@ -70,6 +70,7 @@ excluded_fund_words:
 liked_tickers:
 - AAPL
 ```
+- Not set in your strategy (rules skipped): income_groups, max_pair_correlation, veto, hurdle_return_pct, terminal_growth_pct
 
 ### This run's verdicts.md, the "Verdict table…" heading
 

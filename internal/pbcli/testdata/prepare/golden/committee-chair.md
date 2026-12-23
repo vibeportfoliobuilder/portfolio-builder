@@ -70,6 +70,7 @@ excluded_fund_words:
 liked_tickers:
 - AAPL
 ```
+- Not set in your strategy (rules skipped): income_groups, max_pair_correlation, veto, hurdle_return_pct, terminal_growth_pct
 
 ### runs/2031-01-02/moat_review.md, ## Summary (pb run section runs/2031-01-02/moat_review.md --summary)
 
