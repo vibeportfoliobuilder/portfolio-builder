@@ -5,12 +5,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vibeportfoliobuilder/portfolio-builder/internal/pack"
 )
 
 // modelsRepo copies the shipped agent folders and opencode.jsonc into a temp repository with a
 // data/config.yaml holding doc.
 func modelsRepo(t *testing.T, doc string) (root, data string) {
 	t.Helper()
+	// A config.yaml makes pb load its packs: put the tests' packs back afterwards.
+	prev := pack.Active()
+	t.Cleanup(func() { pack.Use(prev) })
 	root = t.TempDir()
 	for _, d := range []string{".claude/agents", ".codex/agents", ".opencode/agents"} {
 		ms, _ := filepath.Glob(filepath.Join("../..", d, "*"))

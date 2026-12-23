@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v4"
+
+	"github.com/vibeportfoliobuilder/portfolio-builder/internal/docfmt"
 )
 
 // ResearchAgents may name a second model (double research: two independent versions of one file).
@@ -96,12 +98,11 @@ func Load(dataDir string) (Config, error) {
 	var c Config
 	if doc.Models.Tag != "!!null" {
 		// Strict: a misspelt key (smal_model) is an error, not a silent no-op.
-		var buf bytes.Buffer
-		enc := yaml.NewEncoder(&buf)
-		if err := enc.Encode(&doc.Models); err != nil {
+		b, err := docfmt.MarshalYAML(&doc.Models)
+		if err != nil {
 			return Config{}, err
 		}
-		dec := yaml.NewDecoder(&buf)
+		dec := yaml.NewDecoder(bytes.NewReader(b))
 		dec.KnownFields(true)
 		if err := dec.Decode(&c); err != nil {
 			return Config{}, fmt.Errorf("%s: models: %w", p, err)
