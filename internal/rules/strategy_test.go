@@ -95,3 +95,20 @@ func TestMaxPairCorrelationIsAStrategyKey(t *testing.T) {
 		t.Errorf("%+v %v", s.MaxPairCorrelation, err)
 	}
 }
+
+func TestImpliedGrowthKeysLoadAndListUnset(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "profile"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, pack.StrategyFile), []byte("hurdle_return_pct: 9\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := pack.LoadStrategy(dir)
+	if err != nil || s.HurdleReturnPct == nil || *s.HurdleReturnPct != 9 || s.TerminalGrowthPct != nil {
+		t.Fatalf("%+v %v", s, err)
+	}
+	if u := s.Unset(); slices.Contains(u, "hurdle_return_pct") || !slices.Contains(u, "terminal_growth_pct") {
+		t.Errorf("unset %v", u)
+	}
+}

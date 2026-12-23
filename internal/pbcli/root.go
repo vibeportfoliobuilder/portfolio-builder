@@ -80,7 +80,7 @@ Typical run:
 	root.PersistentFlags().StringVar(&e.data, "data", "data", "data folder to read and write")
 	root.PersistentFlags().BoolVar(&e.md, "md", false, "print Markdown instead of JSON where the command supports it")
 	root.AddCommand(lyCmd(e), epCmd(e), edgarCmd(e), deriveCmd(e), portfolioCmd(e), screenCmd(e), watchlistCmd(e), finalCmd(e), getCmd(e), reportCmd(e), runCmd(e),
-		searchCmd(e), fetchURLCmd(e), newsCmd(e), packsCmd(e), factsCmd(e), scenarioCmd(e), callTextCmd(e))
+		searchCmd(e), fetchURLCmd(e), newsCmd(e), packsCmd(e), factsCmd(e), scenarioCmd(e), callTextCmd(e), impliedCmd(e))
 	for _, f := range extraCommands {
 		root.AddCommand(f(e))
 	}

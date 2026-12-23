@@ -168,6 +168,9 @@ type EdgarFiling struct {
 type EdgarFFO struct {
 	PeriodEnd string  `yaml:"period_end" json:"period_end"`
 	FFOm      float64 `yaml:"ffo_millions" json:"ffo_millions"`
+	// AFFOm is the year's adjusted FFO in millions of USD where a filing states it (optional; read
+	// by pb implied for a REIT's cash-flow view).
+	AFFOm *float64 `yaml:"affo_millions,omitempty" json:"affo_millions,omitempty"`
 }
 
 // redFlagMonths is how far back late-filing notices and red-flag 8-Ks are listed, and

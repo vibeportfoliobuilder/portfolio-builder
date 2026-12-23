@@ -7,6 +7,7 @@ package pbcli
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/broker"
@@ -88,4 +89,24 @@ func cmpOr(a, b string) string {
 		return a
 	}
 	return b
+}
+
+// convert turns an amount in one currency into another through the home currency, by the same
+// data/macro.yaml rates P/FV uses (minor units such as GBX first folded into their currency). The
+// note cites the rates; without one it says so and ok is false.
+func (t fxTable) convert(v float64, from, to string) (out float64, note string, ok bool) {
+	f, c := normCcy(from), normCcy(to)
+	v *= minorUnit(from)
+	if f == "" || c == "" || f == c {
+		return v, "", true
+	}
+	a, ok1 := t[f]
+	b, ok2 := t[c]
+	h := pack.Home()
+	if !ok1 || !ok2 || b == 0 {
+		return 0, fmt.Sprintf("no %s/%s or %s/%s rate in data/macro.yaml (run pb ep macro)", f, h, c, h), false
+	}
+	out = v * a / b
+	return out, fmt.Sprintf("%s %s = %s %s at %s/%s %s and %s/%s %s (data/macro.yaml)", strconv.FormatFloat(v, 'f', -1, 64), f,
+		strconv.FormatFloat(round2v(out), 'f', -1, 64), c, f, h, strconv.FormatFloat(a, 'f', -1, 64), c, h, strconv.FormatFloat(b, 'f', -1, 64)), true
 }

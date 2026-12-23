@@ -122,6 +122,12 @@ working. A count or figure where 0 is real is written whenever its block is pres
   nothing trips, absent when the key is unset) with `vetoes_unchecked` (`[{flag, why}]`, a flag the
   data could not settle). `possible_artifact` marks a `dividend_cut_12m` that may be a special or
   an FX move.
+- Strategy keys `hurdle_return_pct` (the total return a year asked of a stock: `pb implied`'s
+  discount rate, shown at −2, 0 and +2 points) and `terminal_growth_pct` (growth after year 10 in
+  `pb implied`'s two-stage view). Unset: no implied rows (no two-stage rows), listed under
+  `strategy_unset`.
+- `edgar.yaml: ffo[].affo_millions` (a year's adjusted FFO in millions of USD, as a filing states it):
+  `pb implied` reads a REIT's cash-flow view from it; without it that view is a gap.
 
 ## Code rules
 - Imports point downward: `internal/pbcli` → `internal/rules` → `internal/stock/*`, `internal/pack`;

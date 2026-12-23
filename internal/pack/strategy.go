@@ -91,6 +91,10 @@ type Strategy struct {
 	// Veto lists the chair's veto flags, from the closed set VetoFlags; pb derive writes the hits to
 	// derived.yaml vetoes_hit. Unset: no veto is checked.
 	Veto []string `yaml:"veto,omitempty" json:"veto,omitempty"`
+	// Implied growth (pb implied): HurdleReturnPct is the total return a year the investor asks of a
+	// stock, the discount rate; TerminalGrowthPct is the growth after year 10 in the two-stage view.
+	HurdleReturnPct   *float64 `yaml:"hurdle_return_pct,omitempty" json:"hurdle_return_pct,omitempty"`
+	TerminalGrowthPct *float64 `yaml:"terminal_growth_pct,omitempty" json:"terminal_growth_pct,omitempty"`
 	// Custom holds keys a private layer's own rules read; the engine ignores it.
 	Custom map[string]any `yaml:"custom,omitempty" json:"custom,omitempty"`
 }
