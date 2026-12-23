@@ -48,7 +48,6 @@ func withStrategy(t *testing.T, f func(s *pack.Strategy)) {
 	t.Cleanup(packtest.Activate)
 }
 
-
 func TestUnsetRunSizesReproduceTodaysScreen(t *testing.T) {
 	data := twoStageData(t)
 	run(t, data, "screen", "draft", "--run", "2031-03-09")
