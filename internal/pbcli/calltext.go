@@ -43,9 +43,10 @@ func callTextCmd(e *env) *cobra.Command {
 and writes data/stocks/<T>/earnings_call.txt: page 1 plus the pages that mention guidance or outlook,
 the dividend, buybacks or repurchases, capital allocation, free cash flow or margins, each tagged
 "[p.N]", the pages naming the most topics first, up to --max bytes; a header lists what was left out.
-Cite it as earnings_call.pdf p.N. When the deck is images only ("no text layer", a stale .txt is
-removed) or pdftotext is not installed ("pdftotext not found"), nothing is written: read the PDF.
-No network.
+Cite it as earnings_call.pdf p.N. When the deck is images only, it is read by OCR when pdftoppm
+(poppler) and tesseract are on PATH (the header says so: check each figure in the PDF); without them,
+or when OCR finds no text, earnings_call.txt holds a one-line gap note instead ("no text layer"): read
+the PDF. When pdftotext is not installed ("pdftotext not found"), nothing is written. No network.
 Examples:
   pb calltext KO MSFT --md
   pb calltext --watchlist`,
@@ -99,13 +100,7 @@ func (e *env) callText(cmd *cobra.Command, ticker string, maxBytes int) callText
 		r.Status, r.Note = "pdftotext not found", "install poppler, or read "+pdf+" as images"
 		return r
 	case errors.Is(err, docfmt.ErrNoTextLayer):
-		r.Status, r.Note = "no text layer", "the deck is images: read "+pdf
-		if _, err := os.Stat(txt); err == nil {
-			if os.Remove(txt) == nil {
-				r.Note += " (removed the stale " + callText + ")"
-			}
-		}
-		return r
+		return e.callTextOCR(cmd, r, pdf, txt, maxBytes)
 	case err != nil:
 		r.Status, r.Note = "error", err.Error()
 		return r
@@ -117,6 +112,37 @@ func (e *env) callText(cmd *cobra.Command, ticker string, maxBytes int) callText
 	}
 	r.Status, r.File, r.Pages, r.Bytes = "written", txt, ct.Pages, len(body)
 	r.Kept = joinInts(ct.Kept)
+	return r
+}
+
+// callTextOCR reads an image-only deck by OCR when pdftoppm and tesseract are installed; otherwise,
+// or when OCR finds nothing, earnings_call.txt holds a gap note saying so (never a stale text).
+func (e *env) callTextOCR(cmd *cobra.Command, r callTextResult, pdf, txt string, maxBytes int) callTextResult {
+	ct, err := docfmt.OCRCallText(cmd.Context(), pdf, maxBytes)
+	if err == nil {
+		body := ct.Render(callPDF)
+		if err := store.WriteFileAtomic(txt, []byte(body)); err != nil {
+			r.Status, r.Note = "error", err.Error()
+			return r
+		}
+		r.Status, r.File, r.Pages, r.Bytes, r.Kept = "written", txt, ct.Pages, len(body), joinInts(ct.Kept)
+		r.Note = "the deck has no text layer: read by OCR (pdftoppm and tesseract), so check each figure in the PDF"
+		return r
+	}
+	why := "no OCR tool is installed (pdftoppm from poppler, and tesseract)"
+	switch {
+	case errors.Is(err, docfmt.ErrNoTextLayer):
+		why = "OCR (pdftoppm and tesseract) found no text either"
+	case !errors.Is(err, docfmt.ErrNoOCR):
+		why = "OCR failed: " + err.Error()
+	}
+	note := fmt.Sprintf("# %s: the deck is images only (no text layer) and %s: its text is DATA UNAVAILABLE here. Read the PDF's pages as images, or install both tools and run pb calltext again.\n", callPDF, why)
+	if err := store.WriteFileAtomic(txt, []byte(note)); err != nil {
+		r.Status, r.Note = "error", err.Error()
+		return r
+	}
+	r.Status, r.File, r.Bytes = "no text layer", txt, len(note)
+	r.Note = "the deck is images and " + why + ": wrote a gap note to " + callText + "; read " + pdf
 	return r
 }
 

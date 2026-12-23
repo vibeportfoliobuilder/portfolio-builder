@@ -91,6 +91,8 @@ type CallText struct {
 	OverCap     []int  `yaml:"over_cap,omitempty" json:"over_cap,omitempty"`
 	Clipped     bool   `yaml:"clipped,omitempty" json:"clipped,omitempty"` // page 1 alone was over the cap
 	Text        string `yaml:"-" json:"-"`
+	// Method is how the text was read when not by pdftotext (OCR); Render names it.
+	Method string `yaml:"method,omitempty" json:"method,omitempty"`
 }
 
 // SelectCallPages keeps page 1 and the pages that mention a topic (guidance or outlook, dividend,
@@ -193,8 +195,12 @@ func clipUTF8(s string, n int) (string, bool) {
 // then the tagged pages.
 func (ct CallText) Render(source string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# %s: pages %s of %d as text (pdftotext); cite as %s p.N. Tables and charts may read out of order: check a figure in the PDF.\n",
-		source, pageList(ct.Kept), ct.Pages, source)
+	method := ct.Method
+	if method == "" {
+		method = "pdftotext"
+	}
+	fmt.Fprintf(&b, "# %s: pages %s of %d as text (%s); cite as %s p.N. Tables and charts may read out of order: check a figure in the PDF.\n",
+		source, pageList(ct.Kept), ct.Pages, method, source)
 	var left []string
 	if len(ct.NoTopic) > 0 {
 		left = append(left, "p."+pageList(ct.NoTopic)+" (no guidance, dividend, buyback, capital allocation, free cash flow or margin mention)")
