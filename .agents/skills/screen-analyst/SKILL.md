@@ -59,7 +59,7 @@ Edit `data/runs/<date>/screen.yaml` in place (keep its schema; `pb watchlist fro
 - **Renumber `rank`** 1..N in the order you recommend looking at them.
 - **`reason`: one line per row**, from the row's own figures and the strategy ("GOAT: 7.1% yield, 8% 3y growth, payout 60%; US, tier B"). No moat, no fair value, no verdict: those come later from humans and agents.
 
-Then write `data/runs/<date>/screen_notes.md`, which the agents read as the investor's thesis per name (fill the per-name table after gate 1, for the 25 picked):
+Then write `data/runs/<date>/screen_notes.md`, which the agents read as the investor's thesis per name (fill the per-name table after gate 1, for the names picked):
 ```
 # Screen Notes — {YYYY-MM-DD} — by Joel the Screen Analyst
 ## Screens run
