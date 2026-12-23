@@ -6,10 +6,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vibeportfoliobuilder/portfolio-builder/internal/pack/packtest"
 )
 
 // pb packs prints data/config.yaml's run: block, and what an unset key means.
 func TestPacksRunBlock(t *testing.T) {
+	t.Cleanup(packtest.Activate) // a data folder with a config.yaml activates its packs
 	type runOut struct {
 		BatchSize       *int              `json:"batch_size"`
 		ParallelBatches *string           `json:"parallel_batches"`
