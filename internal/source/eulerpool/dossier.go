@@ -15,6 +15,10 @@ import (
 // Dossier is the compact per-ticker file `pb ep fetch` writes as financial_data.yaml.
 type Dossier struct {
 	AsOf string `yaml:"as_of"`
+	// Fetched is the oldest fetchedAt of the bodies the last full fetch used (a cached body can be
+	// older than AsOf); SectionsFetched is the same per section a light refresh renewed.
+	Fetched         string            `yaml:"fetched,omitempty"`
+	SectionsFetched map[string]string `yaml:"sections_fetched,omitempty"`
 	// SectionsAsOf dates the blocks a light refresh (pb ep fetch --sections) renewed after the last
 	// full fetch, which AsOf dates.
 	SectionsAsOf  map[string]string `yaml:"sections_as_of,omitempty"`
@@ -335,6 +339,7 @@ func (s *fetchState) gap(format string, a ...any) {
 // Fetch builds the compact dossier for an ISIN or ticker, about 20 requests on a cold cache.
 func (c *Client) Fetch(ctx context.Context, id string) (*Dossier, error) {
 	now := c.now().UTC()
+	ctx, log := WithFetchLog(ctx)
 	prof, err := c.Profile(ctx, id)
 	if errors.Is(err, ErrEstimated) {
 		// An estimate goes on without the profile; the routes that hang on its country count as a
@@ -380,6 +385,7 @@ func (c *Client) Fetch(ctx context.Context, id string) (*Dossier, error) {
 	if s.fatal != nil {
 		return nil, s.fatal
 	}
+	d.Fetched = log.OldestDay()
 	return d, nil
 }
 

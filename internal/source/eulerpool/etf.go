@@ -51,9 +51,11 @@ type ETFQuote struct {
 	Price float64
 }
 
-// ETFDossier is the compact file `pb ep etf` writes; distributions are not in Eulerpool.
+// ETFDossier is the compact file `pb ep etf` writes; distributions are not in Eulerpool. Fetched
+// is the oldest fetchedAt of the bodies it was built from (a cached body can be older than AsOf).
 type ETFDossier struct {
 	AsOf        string      `yaml:"as_of"`
+	Fetched     string      `yaml:"fetched,omitempty"`
 	Source      string      `yaml:"source"`
 	ISIN        string      `yaml:"isin"`
 	Symbol      string      `yaml:"symbol"`
@@ -84,13 +86,13 @@ type Weight struct {
 // ETFProfile reads etf/profile.
 func (c *Client) ETFProfile(ctx context.Context, id string) (ETFProfile, error) {
 	var v ETFProfile
-	return v, c.getJSON(ctx, "etf/profile/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "etf/profile/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // ETFQuotes reads the full daily quote history.
 func (c *Client) ETFQuotes(ctx context.Context, id string) ([]ETFQuote, error) {
 	var raw [][2]Num
-	if err := c.getJSON(ctx, "etf/quotes/"+seg(id), nil, TTLQuote, &raw); err != nil {
+	if err := c.getJSON(ctx, "etf/quotes/"+seg(id), nil, c.quoteTTL(), &raw); err != nil {
 		return nil, err
 	}
 	out := make([]ETFQuote, 0, len(raw))
@@ -106,19 +108,19 @@ func (c *Client) ETFQuotes(ctx context.Context, id string) ([]ETFQuote, error) {
 // ETFHoldings reads all holdings.
 func (c *Client) ETFHoldings(ctx context.Context, id string) ([]ETFHolding, error) {
 	var v []ETFHolding
-	return v, c.getJSON(ctx, "etf/holdings/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "etf/holdings/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // ETFCountries reads country exposure.
 func (c *Client) ETFCountries(ctx context.Context, id string) ([]ETFExposure, error) {
 	var v []ETFExposure
-	return v, c.getJSON(ctx, "etf/countries/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "etf/countries/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // ETFSectors reads sector exposure.
 func (c *Client) ETFSectors(ctx context.Context, id string) ([]ETFExposure, error) {
 	var v []ETFExposure
-	return v, c.getJSON(ctx, "etf/sectors/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "etf/sectors/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // ETF builds the compact ETF dossier for an ISIN, five requests on a cold cache.
@@ -169,6 +171,7 @@ func (c *Client) lineProfile(ctx context.Context, isin string, line Line) (p ETF
 // exposures stay on the ISIN. Two more requests when the line is asked for.
 func (c *Client) ETFLine(ctx context.Context, isin string, line Line) (*ETFDossier, error) {
 	now := c.now().UTC()
+	ctx, log := WithFetchLog(ctx)
 	p, quoteID, quoteCcy, lineNote, err := c.lineProfile(ctx, isin, line)
 	if err != nil {
 		return nil, err
@@ -243,6 +246,7 @@ func (c *Client) ETFLine(ctx context.Context, isin string, line Line) (*ETFDossi
 	if s.fatal != nil {
 		return nil, s.fatal
 	}
+	d.Fetched = log.OldestDay()
 	return d, nil
 }
 
@@ -364,7 +368,7 @@ func (c *Client) Filings(ctx context.Context, id string) ([]Filing, error) {
 		FiledDate string `json:"filedDate"`
 		ReportURL string `json:"reportUrl"`
 	}
-	if err := c.getJSON(ctx, "equity-extended/sec-filings/"+seg(id), nil, TTLFundament, &ws); err != nil {
+	if err := c.getJSON(ctx, "equity-extended/sec-filings/"+seg(id), nil, c.fundamentTTL(), &ws); err != nil {
 		return nil, err
 	}
 	var out []Filing

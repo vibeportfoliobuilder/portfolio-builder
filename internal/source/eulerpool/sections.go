@@ -27,6 +27,19 @@ const (
 // Sections are every section, in the order a refresh fetches them.
 var Sections = []string{SectionQuarterly, SectionAnnual, SectionPrice, SectionRatios, SectionAnalyst, SectionDividends, SectionOwnership, SectionInsider}
 
+// sectionRoutes are the route prefixes each section's data comes from, for its fetched date. The
+// quarterly balance sheet feeds the annual balance lines too.
+var sectionRoutes = map[string][]string{
+	SectionQuarterly: {string(IncomeQuarterly), string(BalanceQuarterly), string(CashQuarterly), "equity/financials-ltm/"},
+	SectionAnnual:    {string(IncomeAnnual), string(BalanceAnnual), string(CashflowAnnual), string(BalanceQuarterly)},
+	SectionDividends: {"equity/dividends/", "equity/dividends-by-fy/", "equity/dividend-safety/"},
+	SectionAnalyst:   {"equity/estimates/", "equity/price-target/"},
+	SectionPrice:     {"equity/overview/", "charting/ohlcv/"},
+	SectionRatios:    {"equity/metrics/", "equity/valuation-history/"},
+	SectionOwnership: {"equity/ownership/", "sentiment/fund-ownership/"},
+	SectionInsider:   {"equity/sec-form4/", "equity/insider-trades-eu/"},
+}
+
 // ParseSections reads a comma-separated list of sections, each once, in Sections order.
 func ParseSections(list string) ([]string, error) {
 	want := map[string]bool{}
@@ -97,12 +110,14 @@ func (c *Client) Refresh(ctx context.Context, old *Dossier, sections []string) (
 		return nil, fmt.Errorf("eulerpool: a light refresh needs an existing dossier with an ISIN")
 	}
 	now := c.now().UTC()
+	ctx, log := WithFetchLog(ctx)
 	want := map[string]bool{}
 	for _, s := range sections {
 		want[s] = true
 	}
 	d := *old
 	d.SectionsAsOf = maps.Clone(old.SectionsAsOf)
+	d.SectionsFetched = maps.Clone(old.SectionsFetched)
 	d.DataGaps = nil
 	for _, g := range old.DataGaps {
 		if sec, vendor := gapSection(g); !vendor && !want[sec] {
@@ -189,6 +204,14 @@ func (c *Client) Refresh(ctx context.Context, old *Dossier, sections []string) (
 	}
 	for _, sec := range sections {
 		d.SectionsAsOf[sec] = day(now)
+		if f := log.OldestDay(sectionRoutes[sec]...); f != "" {
+			if d.SectionsFetched == nil {
+				d.SectionsFetched = map[string]string{}
+			}
+			d.SectionsFetched[sec] = f
+		} else {
+			delete(d.SectionsFetched, sec)
+		}
 	}
 	return &d, nil
 }

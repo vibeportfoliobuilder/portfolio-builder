@@ -39,9 +39,12 @@ type Payment struct {
 }
 
 // Figures is what one name shows: each map holds "1y", "5y", "10y"; a missing key has its
-// reason in NA under "<map>.<key>" (for example "total_return_pct.10y": "no history").
+// reason in NA under "<map>.<key>" (for example "total_return_pct.10y": "no history"). Fetched is
+// the oldest fetchedAt of the bodies the figures came from: a cached series can be older than the
+// run (AsOf stays the last close's date).
 type Figures struct {
 	AsOf           string              `yaml:"as_of,omitempty" json:"as_of,omitempty"`
+	Fetched        string              `yaml:"fetched,omitempty" json:"fetched,omitempty"`
 	Source         string              `yaml:"source,omitempty" json:"source,omitempty"`
 	Listing        string              `yaml:"listing,omitempty" json:"listing,omitempty"`
 	YieldPct       *float64            `yaml:"yield_pct,omitempty" json:"yield_pct,omitempty"`

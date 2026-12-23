@@ -32,7 +32,8 @@ const DefaultPace = 220 * time.Millisecond
 // PaceEnv names an override of DefaultPace in milliseconds.
 const PaceEnv = "EULERPOOL_PACE_MS"
 
-// TTLs per kind of route: how old a cached body may be and still answer.
+// TTLs per kind of route: how old a cached body may be and still answer. Client.Lifetimes changes
+// the quote and fundament ones (data/config.yaml eulerpool.cache), Client.MaxAge all of them.
 const (
 	TTLQuote     = 12 * time.Hour
 	TTLNews      = 6 * time.Hour
@@ -69,6 +70,12 @@ type Client struct {
 	Estimate bool
 	// QuotaPath is where SaveQuota keeps the last known quota ("": not kept).
 	QuotaPath string
+	// DailyLimit stops the client once the day's count (UTC, this machine) reaches it (0: no cap).
+	DailyLimit int
+	// Lifetimes replace TTLQuote and TTLFundament where set.
+	Lifetimes Lifetimes
+	// MaxAge, when set, is every route's lifetime for this run (pb ep --max-age).
+	MaxAge *time.Duration
 
 	key       string
 	requests  atomic.Int64
@@ -80,7 +87,27 @@ type Client struct {
 	quotaOK    bool
 	quotaDirty bool
 	would      map[string]bool
+	// The day's count: day is its UTC date, dayBase what earlier runs saved for it, dayN this
+	// client's attempts on it and daySaved the part of dayN already in the file.
+	day                     string
+	dayBase, dayN, daySaved int
+	// refusal is the latest quota refusal (this run's or the file's); window is the one that
+	// stopped this run.
+	refusal      *Refusal
+	refusalDirty bool
+	window       string
 }
+
+// Lifetimes are how long a cached body answers, by kind of route; a zero field keeps the default.
+type Lifetimes struct {
+	// Quote covers ohlcv, etf/quotes and the overview (TTLQuote).
+	Quote time.Duration
+	// Fundament covers statements, dividends, the profile, estimates and fund holdings (TTLFundament).
+	Fundament time.Duration
+}
+
+func (c *Client) quoteTTL() time.Duration     { return cmp.Or(c.Lifetimes.Quote, TTLQuote) }
+func (c *Client) fundamentTTL() time.Duration { return cmp.Or(c.Lifetimes.Fundament, TTLFundament) }
 
 // NewClient builds a client with the key from the environment and no cache.
 func NewClient() (*Client, error) {
@@ -118,12 +145,21 @@ func cacheKey(path string, q url.Values) string {
 
 // get fetches one route relative to the base, serving from the cache when fresh within ttl.
 func (c *Client) get(ctx context.Context, path string, q url.Values, ttl time.Duration) ([]byte, error) {
-	key := cacheKey(path, q)
-	if c.Cache != nil {
-		if b, at, ok := c.Cache.Get(key); ok && c.now().Sub(at) < ttl {
+	return c.getKeyed(ctx, path, q, cacheKey(path, q), ttl)
+}
+
+// getKeyed is get with the cache key given: a route whose query moves every day (the ohlcv
+// window) is cached under a key that does not, so its lifetime can span days.
+func (c *Client) getKeyed(ctx context.Context, path string, q url.Values, key string, ttl time.Duration) ([]byte, error) {
+	if c.MaxAge != nil && ttl > 0 {
+		ttl = *c.MaxAge
+	}
+	if c.Cache != nil && !refreshing(ctx) {
+		if b, at, ok := c.Cache.Get(key); ok && c.now().Sub(at) < ttl && !expiredBy(ctx, at) {
 			if string(b) == notFoundMarker {
 				return nil, fmt.Errorf("%w: %s", ErrNotFound, path)
 			}
+			noteFetched(ctx, key, at)
 			return b, nil
 		}
 	}
@@ -133,8 +169,12 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, ttl time.Du
 	}
 	if c.exhausted.Load() {
 		// Every refused call counts at the vendor, so after the first quota 429 nothing is asked.
-		return nil, &LimitError{Quota: true, Err: &StatusError{Source: "eulerpool", Status: http.StatusTooManyRequests, Path: path,
-			Body: "not asked: the monthly quota ran out earlier in this run"}}
+		w := c.exhaustedWindow()
+		why := "not asked: the monthly quota ran out earlier in this run"
+		if w == WindowDaily {
+			why = "not asked: the daily limit was used up earlier in this run"
+		}
+		return nil, &LimitError{Quota: true, Window: w, At: c.now(), Err: &StatusError{Source: "eulerpool", Status: http.StatusTooManyRequests, Path: path, Body: why}}
 	}
 	u := c.base() + key
 	build := func() (*http.Request, error) {
@@ -162,6 +202,7 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, ttl time.Du
 		return budget
 	})
 	c.requests.Add(1)
+	watch := &refusalWatch{}
 	raw, err := httpx.Exchange(ctx, c.HTTP, c.Pacer, c.Backoff, "eulerpool", path, 64<<20, build, func(resp *http.Response, raw []byte) ([]byte, error) {
 		c.observe(resp.Header)
 		switch resp.StatusCode {
@@ -175,9 +216,10 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, ttl time.Du
 			return nil, fmt.Errorf("%w: %s", ErrNotFound, path)
 		case http.StatusTooManyRequests:
 			se := &StatusError{Source: "eulerpool", Status: resp.StatusCode, Path: path, Body: string(raw)}
-			if quotaBody(raw) || strings.TrimSpace(resp.Header.Get("X-RateLimit-Remaining")) == "0" || httpx.RetryAfterTooLong(resp) {
-				c.exhaust()
-				return nil, &LimitError{Quota: true, Err: se}
+			if r, ok := classify(resp, raw, watch.same); ok {
+				r.At = c.now().UTC()
+				c.exhaust(r)
+				return nil, &LimitError{Quota: true, Window: r.Window, At: r.At, Err: se}
 			}
 			return nil, &LimitError{Err: se}
 		default:
@@ -187,8 +229,9 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, ttl time.Du
 			// A failed cache write costs a re-download, not the answer.
 			_ = c.Cache.Put(key, raw, c.now())
 		}
+		noteFetched(ctx, key, c.now())
 		return raw, nil
-	}, gate, httpx.StopWhen(quotaRefusal))
+	}, gate, httpx.StopWhen(watch.stop))
 	if budget != nil {
 		return nil, budget
 	}

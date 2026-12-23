@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"strconv"
 	"time"
@@ -249,18 +250,18 @@ func (c *Client) getJSON(ctx context.Context, path string, q url.Values, ttl tim
 // Profile reads equity/profile for an ISIN or ticker.
 func (c *Client) Profile(ctx context.Context, id string) (Profile, error) {
 	var v Profile
-	return v, c.getJSON(ctx, "equity/profile/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "equity/profile/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // Overview reads equity/overview, the source of the vendor ticker.
 func (c *Client) Overview(ctx context.Context, id string) (Overview, error) {
 	var v Overview
-	return v, c.getJSON(ctx, "equity/overview/"+seg(id), nil, TTLQuote, &v)
+	return v, c.getJSON(ctx, "equity/overview/"+seg(id), nil, c.quoteTTL(), &v)
 }
 
 // Statements reads one statement route, sorted by period, estimate rows included.
 func (c *Client) Statements(ctx context.Context, id string, kind StatementKind) ([]Row, error) {
-	b, err := c.get(ctx, string(kind)+seg(id), nil, TTLFundament)
+	b, err := c.get(ctx, string(kind)+seg(id), nil, c.fundamentTTL())
 	if err != nil {
 		return nil, err
 	}
@@ -274,84 +275,96 @@ func (c *Client) Statements(ctx context.Context, id string, kind StatementKind) 
 // LTM reads equity/financials-ltm.
 func (c *Client) LTM(ctx context.Context, id string) (LTM, error) {
 	var v LTM
-	return v, c.getJSON(ctx, "equity/financials-ltm/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "equity/financials-ltm/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // Dividends reads the payment ledger (split-adjusted, no special-dividend flag).
 func (c *Client) Dividends(ctx context.Context, id string) ([]Dividend, error) {
 	var v []Dividend
-	return v, c.getJSON(ctx, "equity/dividends/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "equity/dividends/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // DividendsByFY reads per-fiscal-year totals.
 func (c *Client) DividendsByFY(ctx context.Context, id string) ([]FYDividend, error) {
 	var v []FYDividend
-	return v, c.getJSON(ctx, "equity/dividends-by-fy/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "equity/dividends-by-fy/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // DividendQuality reads equity/dividend-quality.
 func (c *Client) DividendQuality(ctx context.Context, id string) (DividendQuality, error) {
 	var v DividendQuality
-	return v, c.getJSON(ctx, "equity/dividend-quality/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "equity/dividend-quality/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // DividendSafety reads equity/dividend-safety; it takes the vendor ticker (Overview.Ticker).
 func (c *Client) DividendSafety(ctx context.Context, ticker string) (DividendSafety, error) {
 	var v DividendSafety
-	return v, c.getJSON(ctx, "equity/dividend-safety/"+seg(ticker), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "equity/dividend-safety/"+seg(ticker), nil, c.fundamentTTL(), &v)
 }
 
 // ValuationHistory reads yearly P/E and P/S.
 func (c *Client) ValuationHistory(ctx context.Context, id string) (ValuationHistory, error) {
 	var v ValuationHistory
-	return v, c.getJSON(ctx, "equity/valuation-history/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "equity/valuation-history/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // Metrics reads equity/metrics.
 func (c *Client) Metrics(ctx context.Context, id string) (Metrics, error) {
 	var v Metrics
-	return v, c.getJSON(ctx, "equity/metrics/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "equity/metrics/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // Estimates reads analyst estimates (annual rows have a null quarter).
 func (c *Client) Estimates(ctx context.Context, id string) ([]Estimate, error) {
 	var v []Estimate
-	return v, c.getJSON(ctx, "equity/estimates/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "equity/estimates/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // PriceTarget reads the analyst price-target summary.
 func (c *Client) PriceTarget(ctx context.Context, id string) (PriceTarget, error) {
 	var v PriceTarget
-	return v, c.getJSON(ctx, "equity/price-target/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "equity/price-target/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // Ownership reads the top holders.
 func (c *Client) Ownership(ctx context.Context, id string) ([]Holder, error) {
 	var v []Holder
-	return v, c.getJSON(ctx, "equity/ownership/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "equity/ownership/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // FundOwnership reads sentiment/fund-ownership (US names only in practice).
 func (c *Client) FundOwnership(ctx context.Context, id string) ([]FundHolder, error) {
 	var v []FundHolder
-	return v, c.getJSON(ctx, "sentiment/fund-ownership/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "sentiment/fund-ownership/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // Form4 reads US insider filings.
 func (c *Client) Form4(ctx context.Context, id string) ([]Form4, error) {
 	var v []Form4
-	return v, c.getJSON(ctx, "equity/sec-form4/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "equity/sec-form4/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // EUInsiders reads European insider notifications; 404 for names the feed lacks.
 func (c *Client) EUInsiders(ctx context.Context, id string) ([]EUInsider, error) {
 	var v []EUInsider
-	return v, c.getJSON(ctx, "equity/insider-trades-eu/"+seg(id), nil, TTLFundament, &v)
+	return v, c.getJSON(ctx, "equity/insider-trades-eu/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
 // OHLCV reads daily candles from..to; prices are in the listing's quote unit (GBX on LSE).
 func (c *Client) OHLCV(ctx context.Context, id string, from, to time.Time) (OHLCV, error) {
 	q := url.Values{"resolution": {"D"}, "from": {strconv.FormatInt(from.Unix(), 10)}, "to": {strconv.FormatInt(to.Unix(), 10)}}
+	path := "charting/ohlcv/" + seg(id)
+	// The window moves every day; the cache keys it by its length, so a body answers within its
+	// lifetime on a later day too (its last close is then that older day's).
+	years := int(math.Round(to.Sub(from).Hours() / 24 / 365.25))
+	key := cacheKey(path, url.Values{"resolution": {"D"}, "span": {strconv.Itoa(years) + "y"}})
+	b, err := c.getKeyed(ctx, path, q, key, c.quoteTTL())
+	if err != nil {
+		return OHLCV{}, err
+	}
 	var v OHLCV
-	return v, c.getJSON(ctx, "charting/ohlcv/"+seg(id), q, TTLQuote, &v)
+	if err := json.Unmarshal(b, &v); err != nil {
+		return OHLCV{}, fmt.Errorf("eulerpool: decoding %s: %w", path, err)
+	}
+	return v, nil
 }
