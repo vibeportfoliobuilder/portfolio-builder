@@ -33,7 +33,10 @@ type ScreenDoc struct {
 
 // ScreenCandidate is one proposed stock. Reason is /screen-analyst's one line.
 type ScreenCandidate struct {
-	Rank     int    `yaml:"rank" json:"rank"`
+	Rank int `yaml:"rank" json:"rank"`
+	// Stage is 1 (broker data only) or 2 (gets Eulerpool data) in a two-stage screen (pb screen
+	// deep); absent in a one-stage screen, where every row gets Eulerpool data.
+	Stage    int    `yaml:"stage,omitempty" json:"stage,omitempty"`
 	Ticker   string `yaml:"ticker" json:"ticker"`
 	Name     string `yaml:"name" json:"name"`
 	ISIN     string `yaml:"isin,omitempty" json:"isin,omitempty"`
@@ -42,7 +45,9 @@ type ScreenCandidate struct {
 	Currency string `yaml:"currency,omitempty" json:"currency,omitempty"`
 	Sector   string `yaml:"sector,omitempty" json:"sector,omitempty"`
 	// Industry is finer than the screener's sector: Eulerpool's profile, else the broker's own screener (pb screen enrich --broker).
-	Industry       string   `yaml:"industry,omitempty" json:"industry,omitempty"`
+	Industry string `yaml:"industry,omitempty" json:"industry,omitempty"`
+	// IndustrySource is where Industry came from: broker, eulerpool, or eulerpool carried from a run.
+	IndustrySource string   `yaml:"industry_source,omitempty" json:"industry_source,omitempty"`
 	Group          string   `yaml:"group" json:"group"`
 	Groups         []string `yaml:"groups,omitempty" json:"groups,omitempty"`
 	YieldPct       *float64 `yaml:"yield_pct,omitempty" json:"yield_pct,omitempty"`
@@ -65,6 +70,7 @@ type ScreenCandidate struct {
 // FundCandidate is one proposed fund. Bucket is a first guess from the name and class.
 type FundCandidate struct {
 	Rank         int    `yaml:"rank" json:"rank"`
+	Stage        int    `yaml:"stage,omitempty" json:"stage,omitempty"` // as on ScreenCandidate
 	Ticker       string `yaml:"ticker" json:"ticker"`
 	Name         string `yaml:"name" json:"name"`
 	ISIN         string `yaml:"isin,omitempty" json:"isin,omitempty"`
@@ -84,6 +90,9 @@ type FundCandidate struct {
 	// Facts are what the public screener lacks (pb screen enrich): yield, TER, policy and AUM from
 	// the broker's own screener, TER, AUM and the holdings of 0.5%+ from Eulerpool.
 	Facts *FundFacts `yaml:"facts,omitempty" json:"facts,omitempty"`
+	// BrokerFacts are the broker's own fund figures from the connector's saved fund data
+	// (screenbroker.go), written by a screen enricher or pb screen enrich.
+	BrokerFacts *BrokerFacts `yaml:"broker_facts,omitempty" json:"broker_facts,omitempty"`
 	// Favourites is computed by pb report build (the investor's names inside), never stored.
 	Favourites []Favourite `yaml:"-" json:"favourites"`
 }
@@ -151,7 +160,9 @@ above max_payout_pct, and ranks: group (GOAT, Yielder, Grower, Stable Grower, St
 round-robin so every group is represented; within a dividend group by net yield plus half the 3-year
 dividend growth, within Growth by market cap (no dividend to rank on). No starting-yield band is applied.
 Funds get a first bucket guess (income, dividend_growth, all_cap, growth). Every reason is left empty for
-/screen-analyst to write.
+/screen-analyst to write. --stocks and --funds default to the strategy's screen_stocks and screen_funds
+(unset: 100 and 30). When the strategy sets screen_deep_stocks or screen_deep_funds (a two-stage screen),
+every row is marked stage: 1 (broker data only) until pb screen deep picks the stage-2 rows.
 --include keeps the named tickers whatever the cut (first in the list, flagged "included"), and the
 strategy's liked_tickers are always included: names a yield-floored pool would drop. A name must be in the
 pool: add it with pb ly screen stocks ... --append.
@@ -159,6 +170,13 @@ Examples:
   pb screen draft --run <date> --stocks 100 --funds 30
   pb screen draft --run <date> --include KO,JNJ`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			st := pack.Active().Strategy
+			if !cmd.Flags().Changed("stocks") {
+				nStocks = st.ScreenStocksN()
+			}
+			if !cmd.Flags().Changed("funds") {
+				nFunds = st.ScreenFundsN()
+			}
 			doc, err := e.screenDraft(nStocks, nFunds, append(listSet(include), pack.Active().Strategy.LikedTickers...)...)
 			if err != nil {
 				return err
@@ -171,10 +189,10 @@ Examples:
 		},
 	}
 	draft.Flags().StringVar(&run, "run", "", "run date (default today)")
-	draft.Flags().IntVar(&nStocks, "stocks", 100, "stock candidates to keep")
-	draft.Flags().IntVar(&nFunds, "funds", 30, "fund candidates to keep")
+	draft.Flags().IntVar(&nStocks, "stocks", 100, "stock candidates to keep (default: the strategy's screen_stocks, else 100)")
+	draft.Flags().IntVar(&nFunds, "funds", 30, "fund candidates to keep (default: the strategy's screen_funds, else 30)")
 	draft.Flags().StringVar(&include, "include", "", "comma-separated tickers kept whatever the cut (they must be in data/screen/stocks.yaml)")
-	c.AddCommand(draft, screenEnrichCmd(e))
+	c.AddCommand(draft, screenEnrichCmd(e), screenDeepCmd(e))
 	return c
 }
 
@@ -337,6 +355,14 @@ func (e *env) screenDraft(nStocks, nFunds int, include ...string) (ScreenDoc, er
 		doc.Funds = append(doc.Funds, c)
 	}
 	fillScreenTax(&doc)
+	if pack.Active().Strategy.TwoStage() {
+		for i := range doc.Stocks {
+			doc.Stocks[i].Stage = 1
+		}
+		for i := range doc.Funds {
+			doc.Funds[i].Stage = 1
+		}
+	}
 	keys := make([]string, 0, len(dropped))
 	for k := range dropped {
 		keys = append(keys, k)
@@ -364,7 +390,8 @@ func fundBucket(f ScreenFund) string {
 	return "other"
 }
 
-// Gate 1 takes 25 to 35 picked stocks; the run never trims a pick.
+// Gate 1 takes 25 to 35 picked stocks unless the strategy's watchlist_stocks says otherwise; the
+// run never trims a pick.
 const (
 	MinPickedStocks = 25
 	MaxPickedStocks = 35
@@ -502,8 +529,13 @@ Example:
 				return err
 			}
 			rep := map[string]any{"file": path, "stocks": len(p.Stocks), "funds": len(p.Funds)}
-			if n := len(p.Stocks); n < MinPickedStocks || n > MaxPickedStocks {
-				rep["warning"] = fmt.Sprintf("%d stocks picked; gate 1 takes %d to %d (never trimmed): ask the investor", n, MinPickedStocks, MaxPickedStocks)
+			if w := gateWarning(len(p.Stocks), pack.Active().Strategy.WatchlistStocks, pack.DefaultWatchlistStocks, "stocks", "watchlist_stocks"); w != "" {
+				rep["warning"] = w
+			}
+			if pack.Active().Strategy.WatchlistFunds != nil {
+				if w := gateWarning(len(p.Funds), pack.Active().Strategy.WatchlistFunds, pack.SizeRange{}, "funds", "watchlist_funds"); w != "" {
+					rep["fund_warning"] = w
+				}
 			}
 			return e.printJSON(rep)
 		},
@@ -519,6 +551,25 @@ func fundWordExcluded(nameAndType string) string {
 	for _, w := range pack.Active().Strategy.ExcludedFundWords {
 		if w = strings.ToLower(strings.TrimSpace(w)); w != "" && strings.Contains(nameAndType, w) {
 			return w
+		}
+	}
+	return ""
+}
+
+// gateWarning is the gate-1 warning for n picked rows outside the strategy's range (key), else
+// outside today's range def; "" inside it.
+func gateWarning(n int, set *pack.SizeRange, def pack.SizeRange, what, key string) string {
+	r, basis := def, ""
+	if set != nil {
+		r, basis = *set, fmt.Sprintf(" (%s: %s)", key, set.String())
+	}
+	lo, hi := r.Bounds()
+	if (lo > 0 && n < lo) || (hi > 0 && n > hi) {
+		switch {
+		case lo > 0 && hi > 0:
+			return fmt.Sprintf("%d %s picked; gate 1 takes %d to %d%s (never trimmed): ask the investor", n, what, lo, hi, basis)
+		default:
+			return fmt.Sprintf("%d %s picked; gate 1 takes %s%s (never trimmed): ask the investor", n, what, r.String(), basis)
 		}
 	}
 	return ""

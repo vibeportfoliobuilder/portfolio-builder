@@ -21,8 +21,8 @@ import (
 )
 
 func screenEnrichCmd(e *env) *cobra.Command {
-	var run, brokerDir string
-	var noEP, estimate bool
+	var run, brokerDir, industry string
+	var noEP, estimate, deepOnly bool
 	var reuseDays int
 	c := &cobra.Command{
 		Use:   "enrich [--run D] [--broker DIR] [--no-eulerpool]",
@@ -38,8 +38,18 @@ Yield column reads. Run after pb ep returns --screen (which rewrites the returns
 within N days, noted with that run's date, instead of asking again. --estimate counts the requests;
 --max-requests and --reserve cap them as on pb ep. A 429 or a reached cap never clears a field: those
 ISINs are listed under eulerpool_rate_limited.
-Example:
-  pb screen enrich --run <date>`,
+--deep-only asks Eulerpool only for the stage-2 rows of a two-stage screen (pb screen deep); stage-1 rows
+keep the broker's figures only, and --estimate counts only the stage-2 rows.
+--industry broker takes a stock's industry from the broker's screener sector, at 0 requests (fund facts
+and holdings still come from Eulerpool); --industry eulerpool (the default) asks Eulerpool's profile.
+--no-eulerpool drops both. Each stock's industry_source says where its industry came from: broker,
+eulerpool, or "eulerpool, carried from <run>".
+Every fund row without broker_facts gets them from data/etfs/<T>/broker.yaml when a connector saved that
+fund (same ISIN): the broker's yield, last dividend and currency, 5-year return with its return_basis
+(total, price or unknown: never a total return unless the basis says so), launch date, line and as_of.
+Examples:
+  pb screen enrich --run <date>
+  pb screen enrich --run <date> --deep-only --industry broker`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			r := cmp.Or(run, e.today())
 			var doc ScreenDoc
@@ -50,7 +60,14 @@ Example:
 			if !ok {
 				return fmt.Errorf("no screen.yaml for run %s", r)
 			}
+			if industry != "eulerpool" && industry != "broker" {
+				return fmt.Errorf("--industry: broker or eulerpool, not %q", industry)
+			}
 			rep := map[string]any{}
+			hadIndustry := map[int]bool{}
+			for i, c := range doc.Stocks {
+				hadIndustry[i] = c.Industry != ""
+			}
 			if brokerDir != "" {
 				enrichFromBroker := screenEnrichers[strings.ToLower(pack.Active().Broker.Key)]
 				if enrichFromBroker == nil {
@@ -62,9 +79,29 @@ Example:
 				}
 				rep["broker_rows"] = n
 			}
+			for i := range doc.Stocks {
+				if c := &doc.Stocks[i]; !hadIndustry[i] && c.Industry != "" && c.IndustrySource == "" {
+					c.IndustrySource = "broker"
+				}
+			}
+			if n := e.fillBrokerFacts(&doc); n > 0 {
+				rep["broker_facts"] = n
+			}
+			if industry == "broker" {
+				for i := range doc.Stocks {
+					if c := &doc.Stocks[i]; c.Industry == "" && c.Sector != "" {
+						c.Industry, c.IndustrySource = c.Sector, "broker"
+					}
+				}
+			}
 			skip := reuseEnrich(&doc, e.priorScreens(r, reuseDays))
 			if len(skip) > 0 {
 				rep["reused"] = len(skip)
+			}
+			if deepOnly {
+				if n := stageOneSkips(&doc, skip); n > 0 {
+					rep["stage1_skipped"] = n
+				}
 			}
 			if estimate {
 				cl, err := e.epClient()
@@ -101,6 +138,8 @@ Example:
 	c.Flags().BoolVar(&noEP, "no-eulerpool", false, "skip the Eulerpool requests")
 	c.Flags().BoolVar(&estimate, "estimate", false, "count the Eulerpool requests this would make (cache misses); nothing is asked or written")
 	c.Flags().IntVar(&reuseDays, "reuse-days", 0, "copy fund facts and industries from an earlier run's screen.yaml within N days")
+	c.Flags().BoolVar(&deepOnly, "deep-only", false, "ask Eulerpool only for stage-2 rows (pb screen deep)")
+	c.Flags().StringVar(&industry, "industry", "eulerpool", "where a stock's industry comes from: eulerpool (1 request each) or broker (the screener's sector, 0 requests)")
 	addEPLimitFlags(c.Flags(), &e.ep)
 	return c
 }
@@ -186,7 +225,7 @@ func enrichFromEulerpoolLimited(ctx context.Context, cl *eulerpool.Client, doc *
 	}
 	pool(len(doc.Stocks), func(i int) {
 		c := &doc.Stocks[i]
-		if c.ISIN == "" || c.Industry != "" {
+		if c.ISIN == "" || c.Industry != "" || skip[c.ISIN] {
 			return
 		}
 		p, err := cl.Profile(ctx, c.ISIN)
@@ -202,10 +241,57 @@ func enrichFromEulerpoolLimited(ctx context.Context, cl *eulerpool.Client, doc *
 			return
 		}
 		c.Industry = cmp.Or(p.Industry, p.Sector)
+		if c.Industry != "" {
+			c.IndustrySource = "eulerpool"
+		}
 	})
 	sort.Strings(errs)
 	sort.Strings(limited)
 	return errs, limited
+}
+
+// stageOneSkips adds to skip the ISINs that only stage-1 rows hold (--deep-only), and returns how
+// many rows that leaves out.
+func stageOneSkips(doc *ScreenDoc, skip map[string]bool) int {
+	deep := map[string]bool{}
+	for _, c := range doc.Stocks {
+		if deepRow(c.Stage) {
+			deep[c.ISIN] = true
+		}
+	}
+	for _, c := range doc.Funds {
+		if deepRow(c.Stage) {
+			deep[c.ISIN] = true
+		}
+	}
+	add := func(isin string, stage int) {
+		if !deepRow(stage) && isin != "" && !deep[isin] {
+			skip[isin] = true
+		}
+	}
+	for _, c := range doc.Stocks {
+		add(c.ISIN, c.Stage)
+	}
+	for _, c := range doc.Funds {
+		add(c.ISIN, c.Stage)
+	}
+	return stage1Rows(doc)
+}
+
+// stage1Rows counts the rows marked stage 1.
+func stage1Rows(doc *ScreenDoc) int {
+	n := 0
+	for _, c := range doc.Stocks {
+		if !deepRow(c.Stage) {
+			n++
+		}
+	}
+	for _, c := range doc.Funds {
+		if !deepRow(c.Stage) {
+			n++
+		}
+	}
+	return n
 }
 
 func factsOf(c *FundCandidate) *FundFacts {

@@ -39,7 +39,7 @@ type Benchmark struct {
 }
 
 func epReturnsCmd(e *env) *cobra.Command {
-	var watch, screen, estimate bool
+	var watch, screen, estimate, deepOnly bool
 	var run, bench string
 	var staleDays, reuseDays int
 	c := &cobra.Command{
@@ -64,7 +64,15 @@ Writes data/stocks/<T>/returns.yaml or data/etfs/<T>/returns.yaml; with --screen
 Always refreshes data/benchmark.yaml (the S&P 500 via SPY, 1-2 requests) for pb derive's dividend score.
 --stale-days N skips names whose returns.yaml is younger than N days. --reuse-days N (with --screen) copies
 a candidate's returns block from an earlier run's screen.yaml within N days, noted with that run's date,
-instead of asking again (the screen is about 300 requests).
+instead of asking again (the screen is about 300 requests); a stock whose data/stocks/<T>/returns.yaml (same
+ISIN by the watchlist or its financial_data.yaml) is younger than N days is copied from that file, noted
+with its date. --deep-only (with --screen) asks only for the stage-2 rows of a two-stage screen (pb screen
+deep); stage-1 rows keep their block as it was, and --estimate counts only stage-2 rows.
+A fund's gap for a window before its launch (broker.yaml fund.launched, or the row's broker_facts) reads
+"launched <date>". A screen fund whose Eulerpool listing trades in another currency or on another exchange
+than the row's line gets a note saying so. A distributing fund's total return is filled as the price CAGR
+plus the trailing yield, labelled total_return_basis: price_plus_ttm_yield, only for the windows its
+broker.yaml dividend_payments covers; otherwise it stays "no source".
 Examples:
   pb ep returns --watchlist
   pb ep returns --screen --run <date>`,
@@ -117,7 +125,7 @@ Examples:
 			}
 			if screen {
 				r := cmp.Or(run, e.latestRun())
-				res, err := e.screenReturns(ctx, cl, r, reuseDays)
+				res, err := e.screenReturns(ctx, cl, r, reuseDays, deepOnly)
 				if err != nil {
 					return err
 				}
@@ -145,7 +153,8 @@ Examples:
 	c.Flags().StringVar(&bench, "benchmark", DefaultBenchmark, "benchmark ISIN for beta (an ETF or a stock)")
 	c.Flags().BoolVar(&estimate, "estimate", false, "count the requests this would make (cache misses); nothing is asked or written")
 	c.Flags().IntVar(&staleDays, "stale-days", 0, "skip names whose returns.yaml is younger than N days")
-	c.Flags().IntVar(&reuseDays, "reuse-days", 0, "with --screen: copy returns from an earlier run's screen.yaml within N days")
+	c.Flags().IntVar(&reuseDays, "reuse-days", 0, "with --screen: copy returns from an earlier run's screen.yaml, or a stock's returns.yaml, within N days")
+	c.Flags().BoolVar(&deepOnly, "deep-only", false, "with --screen: ask only for stage-2 rows (pb screen deep)")
 	return c
 }
 
@@ -292,6 +301,9 @@ func (e *env) namesReturns(ctx context.Context, cl *eulerpool.Client, ts []targe
 			acc, y := e.fundInfo(t.Ticker, "")
 			f, err = etfReturns(ctx, cl, t.ID, e.fundLine(t), acc, y)
 			r.Listing = f.Listing
+			if err == nil {
+				e.fundNameExtras(t.Ticker, &f, now)
+			}
 		} else {
 			cur, mic, ex := "", "", ""
 			if t.Item != nil {
@@ -326,7 +338,7 @@ func (e *env) namesReturns(ctx context.Context, cl *eulerpool.Client, ts []targe
 }
 
 // screenReturns fills every candidate's returns block and tax fields in the run's screen.yaml.
-func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run string, reuseDays int) (map[string]any, error) {
+func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run string, reuseDays int, deepOnly bool) (map[string]any, error) {
 	var doc ScreenDoc
 	ok, err := e.readYAML(&doc, "runs", run, "screen.yaml")
 	if err != nil {
@@ -356,9 +368,14 @@ func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run strin
 	}
 	priors := e.priorScreens(run, reuseDays)
 	reused := reuseStockReturns(&doc, priors)
+	e.reuseSavedReturns(&doc, reuseDays, reused)
+	stage1 := map[string]bool{}
+	if deepOnly {
+		stageOneSkips(&doc, stage1)
+	}
 	pool(len(doc.Stocks), func(i int) {
 		c := &doc.Stocks[i]
-		if c.ISIN == "" || reused[c.ISIN] {
+		if c.ISIN == "" || reused[c.ISIN] || (deepOnly && !deepRow(c.Stage)) {
 			return
 		}
 		f, err := stockReturns(e.epNameCtx(ctx, target{Ticker: c.Ticker}, false), cl, c.ISIN, stockScale(c.Currency, c.MIC, ""), now)
@@ -380,7 +397,7 @@ func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run strin
 	byISIN := map[string]*returns.Figures{}
 	var isins []string
 	for _, f := range doc.Funds {
-		if f.ISIN == "" || byISIN[f.ISIN] != nil {
+		if f.ISIN == "" || byISIN[f.ISIN] != nil || stage1[f.ISIN] {
 			continue
 		}
 		if old, r := priorFundReturns(f.ISIN, priors); old != nil {
@@ -420,6 +437,7 @@ func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run strin
 				delete(cp.NA, "yield_pct")
 			}
 			c.Returns = &cp
+			e.fundRowExtras(c, now)
 		}
 	}
 	if cl.Estimate {
@@ -438,6 +456,9 @@ func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run strin
 	}
 	if len(reused) > 0 {
 		out["reused"] = len(reused)
+	}
+	if deepOnly {
+		out["stage1_skipped"] = stage1Rows(&doc)
 	}
 	return out, nil
 }

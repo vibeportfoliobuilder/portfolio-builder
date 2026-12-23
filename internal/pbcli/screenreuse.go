@@ -133,6 +133,7 @@ func reuseEnrich(doc *ScreenDoc, priors []priorScreen) map[string]bool {
 		for _, p := range priors {
 			if j := slices.IndexFunc(p.doc.Stocks, func(o ScreenCandidate) bool { return o.ISIN == c.ISIN && o.Industry != "" }); j >= 0 {
 				c.Industry = p.doc.Stocks[j].Industry
+				c.IndustrySource = carriedSource(cmpOr(p.doc.Stocks[j].IndustrySource, "eulerpool"), p.run)
 				done[c.ISIN] = true
 				break
 			}
@@ -141,9 +142,69 @@ func reuseEnrich(doc *ScreenDoc, priors []priorScreen) map[string]bool {
 	return done
 }
 
+// carriedSource is a figure source carried from an earlier date: "eulerpool, carried from <date>";
+// a broker figure stays "broker" (it costs nothing to read again).
+func carriedSource(src, date string) string {
+	if src == "broker" || strings.Contains(src, "carried from") {
+		return src
+	}
+	return src + ", carried from " + date
+}
+
 func cmpOrPtr(a, b *float64) *float64 {
 	if a != nil {
 		return a
 	}
 	return b
+}
+
+// reuseSavedReturns copies a stock row's block from data/stocks/<T>/returns.yaml (pb ep returns
+// --watchlist) when that file is younger than days and the same company (the watchlist's or
+// financial_data.yaml's ISIN), and newer than a block carried from an earlier run; it adds the ISINs
+// it filled to done.
+func (e *env) reuseSavedReturns(doc *ScreenDoc, days int, done map[string]bool) {
+	if days <= 0 {
+		return
+	}
+	w, _ := e.readWatchlist()
+	isinOf := map[string]string{}
+	for _, it := range w.Items {
+		if it.ISIN != "" {
+			isinOf[dirName(it.Ticker)] = it.ISIN
+		}
+	}
+	for i := range doc.Stocks {
+		c := &doc.Stocks[i]
+		t := dirName(c.Ticker)
+		if c.ISIN == "" || !deepRow(c.Stage) {
+			continue
+		}
+		asOf, young := e.young(days, "stocks", t, "returns.yaml")
+		if !young {
+			continue
+		}
+		isin := isinOf[t]
+		if isin == "" {
+			var fd struct {
+				ISIN string `yaml:"isin"`
+			}
+			_, _ = e.readYAML(&fd, "stocks", t, "financial_data.yaml")
+			isin = fd.ISIN
+		}
+		if !strings.EqualFold(isin, c.ISIN) {
+			continue
+		}
+		if done[c.ISIN] && c.Returns != nil && c.Returns.AsOf >= asOf {
+			continue
+		}
+		var f returns.Figures
+		if ok, err := e.readYAML(&f, "stocks", t, "returns.yaml"); !ok || err != nil {
+			continue
+		}
+		f.Notes = append(slices.DeleteFunc(f.Notes, func(n string) bool { return n == returns.TotalReturnNote }),
+			fmt.Sprintf("copied from data/stocks/%s/returns.yaml of %s (--reuse-days), not fetched again", t, asOf))
+		c.Returns = &f
+		addStableGroups(c)
+		done[c.ISIN] = true
+	}
 }

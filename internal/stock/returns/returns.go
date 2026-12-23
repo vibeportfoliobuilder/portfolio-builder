@@ -62,7 +62,14 @@ type Figures struct {
 	MaxDrawdownPct  *float64 `yaml:"max_drawdown_pct,omitempty" json:"max_drawdown_pct,omitempty"`
 	MaxDrawdownFrom string   `yaml:"max_drawdown_from,omitempty" json:"max_drawdown_from,omitempty"`
 	MaxDrawdownTo   string   `yaml:"max_drawdown_to,omitempty" json:"max_drawdown_to,omitempty"`
+	// TotalReturnBasis labels a total return that is not computed from reinvested payments:
+	// TotalPricePlusTTMYield for a distributing fund's approximation. Empty is the usual basis.
+	TotalReturnBasis string `yaml:"total_return_basis,omitempty" json:"total_return_basis,omitempty"`
 }
+
+// TotalPricePlusTTMYield is the price CAGR plus the trailing yield: an approximation of a
+// distributing fund's total return, used only where a distribution ledger covers the window.
+const TotalPricePlusTTMYield = "price_plus_ttm_yield"
 
 // MaxDrawdown is the worst peak-to-trough fall over month-end closes in month order, in percent
 // (negative), with the peak and trough months; nil with fewer than two closes.

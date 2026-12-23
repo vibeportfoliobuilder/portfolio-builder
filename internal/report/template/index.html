@@ -281,8 +281,8 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
   <!-- SCREEN -->
   <section class="sec" id="view-screen" aria-labelledby="h-screen" hidden>
     <div class="sec-head">
-      <h2 id="h-screen">Screen: pick 25 to 35 stocks and the funds</h2>
-      <p>The screen analyst's candidates, ranked by your strategy's groups. Tick 25 to 35 stocks and the funds you want researched, then save (or download the picks where saving is unavailable). The run reads your picks back as the watchlist.</p>
+      <h2 id="h-screen">Screen: pick <span class="pick-range">25 to 35</span> stocks and the funds</h2>
+      <p>The screen analyst's candidates, ranked by your strategy's groups. Tick <span class="pick-range">25 to 35</span> stocks and the funds you want researched, then save (or download the picks where saving is unavailable). The run reads your picks back as the watchlist.</p>
     </div>
     <div class="panel" id="screen-stocks"></div>
     <div class="panel" id="screen-funds"></div>
@@ -292,7 +292,7 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
   <section class="sec" id="view-watchlist" aria-labelledby="h-watch" hidden>
     <div class="sec-head">
       <h2 id="h-watch">Watchlist</h2>
-      <p>Every researched name: the data from code, the human view (moat and fair value) and the broker's analyst consensus, and each agent's take. Open a name for its full sheet. At gate 2, tick the 10 to 15 names the portfolio builder may use and save them.</p>
+      <p>Every researched name: the data from code, the human view (moat and fair value) and the broker's analyst consensus, and each agent's take. Open a name for its full sheet. At gate 2, tick the <span class="final-range">10 to 15</span> names the portfolio builder may use and save them.</p>
     </div>
     <div class="panel"><div class="tscroll" id="wl-summary"></div></div>
     <div class="sec" id="wl-agents"></div>
@@ -541,9 +541,38 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
 
   // ---------- SCREEN ----------
   var picks = { stocks: new Set(), funds: new Set() }, picksDirty = false, saving = false;
-  var MINPICK = 25, MAXPICK = 35; // gate 1: 25 to 35 stocks
-  var sState = { key: "rank", dir: 1, q: "", group: "", ccy: "", country: "", minY: "", hideFlag: false };
+  // Gate sizes: the strategy's watchlist_stocks and final_names (pb packs run_sizes), else 25-35 and 10-15.
+  function gateRange(r, lo, hi) { r = r || {}; return [isNum(r.min) ? r.min : (r.max != null ? 0 : lo), isNum(r.max) ? r.max : (r.min != null ? Infinity : hi)]; }
+  function rangeText(lo, hi) { return hi === Infinity ? "at least " + lo : lo ? lo + " to " + hi : "up to " + hi; }
+  var STRAT0 = PACK.strategy || {};
+  var PICKR = gateRange(STRAT0.watchlist_stocks, 25, 35), FINALR = gateRange(STRAT0.final_names, 10, 15);
+  var MINPICK = PICKR[0], MAXPICK = PICKR[1]; // gate 1: 25 to 35 stocks unless watchlist_stocks says otherwise
+  document.querySelectorAll(".pick-range").forEach(function (e) { e.textContent = rangeText(MINPICK, MAXPICK); });
+  document.querySelectorAll(".final-range").forEach(function (e) { e.textContent = rangeText(FINALR[0], FINALR[1]); });
+  var sState = { key: "rank", dir: 1, q: "", group: "", ccy: "", country: "", minY: "", hideFlag: false, stage: "" };
   var fState = { key: "rank", dir: 1 };
+  // A two-stage screen (pb screen deep): stage-1 rows carry the broker's screener figures only.
+  var S1 = "stage 1: broker data only";
+  function stageOK(r) { return !sState.stage || String(r.stage || 2) === sState.stage; }
+  // retSource says where a returns block came from: "eulerpool", "eulerpool, carried from <date>", or its source.
+  function retSource(b) {
+    if (!b) return "";
+    var m = null;
+    (b.notes || []).forEach(function (n) { var x = /carried forward from the run of (\d{4}-\d{2}-\d{2})|returns\.yaml of (\d{4}-\d{2}-\d{2})/.exec(n); if (x) m = x[1] || x[2]; });
+    var src = /eulerpool/i.test(b.source || "") || !b.source ? "eulerpool" : b.source;
+    return m ? src + ", carried from " + m : src;
+  }
+  function srcCell(r, fund) {
+    var parts = [fund ? "screener: broker" : "screener figures: broker"];
+    if (!fund && r.industry) parts.push("industry: " + (r.industry_source || "eulerpool"));
+    if (fund && r.facts && (r.facts.sources || []).length) parts.push("facts: " + r.facts.sources.join(", "));
+    if (fund && r.broker_facts) parts.push("broker fund data" + (r.broker_facts.as_of ? " of " + r.broker_facts.as_of : ""));
+    if (r.returns) parts.push("returns: " + retSource(r.returns));
+    else if (r.stage === 1) parts.push(S1);
+    return '<span class="xs">' + esc(parts.join(" · ")) + "</span>";
+  }
+  // basisLabel never calls a broker return "total" unless its basis says so.
+  function basisLabel(b) { return b === "total" ? "total return" : b === "price" ? "price only" : "basis unknown"; }
   // Grouped columns: g names the header group; r marks a figure that shows "n/a <reason>" when absent,
   // the reason read from the block's n_a map (pb ep returns / pb derive).
   function retCols(base, withYield) {
@@ -556,19 +585,26 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
   }
   var SC = [
     { k: "rank", l: "#", n: 1 }, { k: "ticker", l: "Ticker" }, { k: "name", l: "Name" }, { k: "sector", l: "Sector" },
-    { k: "industry", l: "Industry", html: function (r) { return r.industry ? esc(r.industry) : naSpan("run pb screen enrich"); } },
+    { k: "industry", l: "Industry", html: function (r) { return r.industry ? esc(r.industry) : r.stage === 1 ? s1Span() : naSpan("run pb screen enrich"); } },
     { k: "withholding.rate_pct", l: "Country · tax", tax: 1 }, { k: "group", l: "Group", html: function (r) { return esc(r.group || "") + specialChip(get(r, "returns.special_dividends")); } },
     { g: "Yield", k: "yield_pct", l: "Gross", n: 1, p: 1, dp: 2 }, { g: "Yield", k: "net_yield_pct", l: "Net", n: 1, p: 1, dp: 2 }
   ].concat(retCols("returns", false), [
-    { k: "payout_pct", l: "Payout", n: 1, p: 1, dp: 0 }, { k: "cap_band", l: "Cap" }, { k: "currency", l: "Ccy" }, { k: "reason", l: "Why" }
+    { k: "payout_pct", l: "Payout", n: 1, p: 1, dp: 0 }, { k: "cap_band", l: "Cap" }, { k: "currency", l: "Ccy" }, { k: "reason", l: "Why" },
+    { k: "stage", l: "Stage", n: 1, html: function (r) { return r.stage ? esc(r.stage) : "–"; } }, { k: "src", l: "Source", html: function (r) { return srcCell(r, false); } }
   ]);
   var FC = [{ k: "rank", l: "#", n: 1 }, { k: "ticker", l: "Ticker" }, { k: "name", l: "Name" }, { k: "withholding.rate_pct", l: "Domicile · tax", tax: 1, fund: 1 },
     { k: "currency", l: "Ccy" }, { k: "class", l: "Class" }, { k: "bucket", l: "Bucket" },
     { k: "facts.ter_pct", l: "TER", n: 1, html: function (r) { return pcNA(get(r, "facts.ter_pct"), "no source", 2); } },
     { k: "facts.distribution_policy", l: "Policy", html: function (r) { return esc(policyOf(r)); } },
     { k: "facts.aum_millions", l: "AUM m", n: 1, html: function (r) { var v = get(r, "facts.aum_millions"); return isNum(v) ? money(v) : naSpan("no source"); } },
-    { k: "fav", l: "Your names inside", html: function (r) { return favCell(r.favourites); } }]
-    .concat(retCols("returns", true), [{ k: "returns.listing", l: "Price series" }, { k: "manager", l: "Manager" }, { k: "reason", l: "Why" }]);
+    { k: "fav", l: "Your names inside", html: function (r) { return favCell(r.favourites); } },
+    { g: "Broker", k: "broker_facts.yield_pct", l: "Yield", n: 1, html: function (r) { return r.broker_facts ? pcNA(get(r, "broker_facts.yield_pct"), "not stated", 2) : naSpan("no broker fund data"); } },
+    { g: "Broker", k: "broker_facts.return_5y_pct", l: "5y return", n: 1, html: function (r) {
+      var b = r.broker_facts; if (!b) return naSpan("no broker fund data");
+      return isNum(b.return_5y_pct) ? pc(b.return_5y_pct) + ' <span class="xs muted">' + esc(basisLabel(b.return_basis)) + "</span>" : naSpan("not stated"); } },
+    { g: "Broker", k: "broker_facts.launched", l: "Launched", html: function (r) { var b = r.broker_facts; return b && b.launched ? esc(b.launched) : naSpan(b ? "not stated" : "no broker fund data"); } }]
+    .concat(retCols("returns", true), [{ k: "returns.listing", l: "Price series" }, { k: "manager", l: "Manager" }, { k: "reason", l: "Why" },
+      { k: "stage", l: "Stage", n: 1, html: function (r) { return r.stage ? esc(r.stage) : "–"; } }, { k: "src", l: "Source", html: function (r) { return srcCell(r, true); } }]);
   // policyOf is the broker's distribution policy where synced, else the public screener's class.
   function policyOf(r) { var p = get(r, "facts.distribution_policy"); return p ? p.charAt(0) + p.slice(1).toLowerCase() : (r.class || "–"); }
   // taxLabel is "US · C 30%": the payer country, the tier and the rate the broker keeps.
@@ -593,6 +629,7 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
     if (!blk || blk._nf) return "not fetched";
     return (blk.n_a || {})[rest] || "no history";
   }
+  function s1Span() { return '<span class="na" title="' + S1 + '"></span>'; }
   function naSpan(why) { return '<span class="na" title="' + esc(why) + '">n/a ' + esc(why) + "</span>"; }
   function pcNA(v, why, dp) { return isNum(v) ? pc(v, dp) : naSpan(why); }
   function sortRows(rows, st) {
@@ -624,6 +661,9 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
     if (c.k === "ticker") return '<td class="tk">' + esc(v) + "</td>";
     if (c.tax) return "<td>" + taxLabel(r.withholding, c.fund ? r.domicile : r.country, c.fund) + "</td>";
     if (c.k === "reason") return '<td class="reason">' + esc(v) + (r.flags && r.flags.length ? ' <span class="tag warn">' + esc(r.flags.join("; ")) + "</span>" : "") + "</td>";
+    if (c.r && v == null && r.stage === 1 && !r[c.k.split(".")[0]]) return '<td class="n' + first + '" title="' + S1 + '"></td>';
+    if (c.r && isNum(v) && /total_return_pct/.test(c.k) && get(r, c.k.split(".")[0] + ".total_return_basis") === "price_plus_ttm_yield")
+      return '<td class="n' + first + '" title="approximation: price CAGR plus the trailing yield (total_return_basis: price_plus_ttm_yield)">≈' + pc(v, c.dp) + "</td>";
     if (c.r) return '<td class="n' + first + '">' + pcNA(v, whyNA(r, c.k), c.dp) + "</td>";
     if (c.p) return '<td class="n' + first + '">' + pc(v, c.dp) + "</td>";
     if (c.n) return '<td class="n' + first + '">' + esc(v) + "</td>";
@@ -639,7 +679,7 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
       $("#screen-funds").hidden = true; return;
     }
     var stocks = sc.stocks || [], funds = sc.funds || [];
-    var screenFoot = '<p class="small muted pad">Yield: the screener\'s, net after the broker\'s withholding. Growth and returns: compound per year from Eulerpool\'s prices and dividend ledger (pb ep returns); total return reinvests each dividend at its ex-month close, gross of withholding. Country · tax: the payer\'s country, its tier (S 0%, A under 15%, B 15–30%, C 30%+) and the rate the broker keeps (country and broker packs). "n/a" says why a figure is missing.</p>';
+    var screenFoot = '<p class="small muted pad">Yield: the screener\'s, net after the broker\'s withholding. Growth and returns: compound per year from Eulerpool\'s prices and dividend ledger (pb ep returns); total return reinvests each dividend at its ex-month close, gross of withholding. Country · tax: the payer\'s country, its tier (S 0%, A under 15%, B 15–30%, C 30%+) and the rate the broker keeps (country and broker packs). "n/a" says why a figure is missing. In a two-stage screen (Stage column) a stage-1 row carries the broker\'s screener figures only: its Eulerpool figures are blank (stage 1: broker data only), never 0; a stage-1 pick gets them at the watchlist step. Source: where each figure came from (broker, eulerpool, or eulerpool carried from an earlier date).</p>';
     var n = picks.stocks.size, full = n >= MAXPICK, okN = n >= MINPICK && n <= MAXPICK;
     var rows = sortRows(stocks.filter(function (r) {
       if (sState.q && (r.ticker + " " + r.name + " " + (r.sector || "")).toLowerCase().indexOf(sState.q.toLowerCase()) < 0) return false;
@@ -649,14 +689,15 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
       if (sState.minY !== "" && !(r.yield_pct >= +sState.minY)) return false;
       if (sState.hideFlag && r.flags && r.flags.length) return false;
       if (sState.special && !get(r, "returns.special_dividends")) return false;
+      if (!stageOK(r)) return false;
       return true;
     }), sState);
     var status = savedPicks ? "Saved " + esc((savedPicks.saved_at || "").replace("T", " ").slice(0, 16)) + (picksDirty ? " · unsaved changes" : "") : (picksDirty ? "Not saved yet" : "Nothing saved yet");
     $("#screen-stocks").innerHTML =
-      '<div class="bar"><span class="counter' + (okN ? " full" : "") + '" id="pick-count">' + n + " stocks (" + MINPICK + "–" + MAXPICK + ')</span><span class="counter">' + picks.funds.size + ' funds</span>' +
+      '<div class="bar"><span class="counter' + (okN ? " full" : "") + '" id="pick-count">' + n + " stocks (" + rangeText(MINPICK, MAXPICK) + ')</span><span class="counter">' + picks.funds.size + ' funds</span>' +
       '<button class="btn primary" type="button" id="save-picks"' + (!db || saving || !picksDirty ? " disabled" : "") + ">" + (saving ? "Saving…" : "Save picks") + "</button>" +
       '<button class="btn" type="button" id="dl-picks"' + (n || picks.funds.size ? "" : " disabled") + '>Download my picks</button><button class="btn ghost" type="button" id="copy-picks"' + (n || picks.funds.size ? "" : " disabled") + ">Copy</button>" +
-      '<span class="state-line" id="pick-state">' + status + (!okN ? " · pick " + MINPICK + " to " + MAXPICK + " stocks before the run reads them" : "") + "</span></div>" +
+      '<span class="state-line" id="pick-state">' + status + (!okN ? " · pick " + rangeText(MINPICK, MAXPICK) + " stocks before the run reads them" : "") + "</span></div>" +
       '<div class="filters">' +
       '<div class="field"><label for="f-q">Search</label><input type="search" id="f-q" value="' + esc(sState.q) + '" placeholder="Ticker, name, sector"></div>' +
       '<div class="field"><label for="f-group">Group</label><select id="f-group">' + opts(uniq(stocks, "group"), sState.group, "All groups") + "</select></div>" +
@@ -664,14 +705,15 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
       '<div class="field"><label for="f-country">Country</label><select id="f-country">' + opts(uniq(stocks, "country"), sState.country, "All") + "</select></div>" +
       '<div class="field"><label for="f-miny">Min yield %</label><input type="number" id="f-miny" step="0.5" value="' + esc(sState.minY) + '"></div>' +
       '<div class="field"><label for="f-special">Special dividends</label><select id="f-special"><option value="">All</option><option value="1"' + (sState.special ? " selected" : "") + ">Only special payers</option></select></div>" +
+      (stocks.concat(funds).some(function (r) { return r.stage; }) ? '<div class="field"><label for="f-stage">Stage</label><select id="f-stage"><option value="">Both stages</option><option value="2"' + (sState.stage === "2" ? " selected" : "") + '>Stage 2 (Eulerpool data)</option><option value="1"' + (sState.stage === "1" ? " selected" : "") + ">Stage 1 (broker data only)</option></select></div>" : "") +
       '<div class="field"><label for="f-flag">Flagged</label><select id="f-flag"><option value="">Show</option><option value="1"' + (sState.hideFlag ? " selected" : "") + ">Hide</option></select></div>" +
       '<span class="state-line">' + rows.length + " of " + stocks.length + " shown</span></div>" +
       '<div class="tscroll"><table id="t-stocks">' + head(SC, sState, "s", "Pick") + "<tbody>" + rows.map(function (r) {
         var on = picks.stocks.has(rowKey(r));
         return '<tr class="' + (on ? "picked" : "") + '"><td><input type="checkbox" data-pick="stocks" value="' + esc(rowKey(r)) + '" aria-label="Pick ' + esc(r.ticker) + '"' + (on ? " checked" : "") + (!on && full ? " disabled" : "") + "></td>" + rowCells(r, SC) + "</tr>";
       }).join("") + "</tbody></table></div>" + screenFoot;
-    var frows = sortRows(funds, fState);
-    var fundFoot = '<p class="small muted pad">Fund yield comes from the broker\'s fund data (broker.yaml, after a connector sync); Eulerpool has no fund distributions, so a distributing fund shows "n/a no source" for total return and dividend growth until then, and an accumulating fund\'s total return is its price return. Price growth is read on the listing the vendor picked (Price series column), which may differ from the line the broker trades. Domicile · tax: a US fund is a US payer (at the packs\' US rate); an Irish or Luxembourg UCITS pays gross (S 0%).</p>';
+    var frows = sortRows(funds.filter(stageOK), fState);
+    var fundFoot = '<p class="small muted pad">Fund yield comes from the broker\'s fund data (broker.yaml, after a connector sync); Eulerpool has no fund distributions, so a distributing fund shows "n/a no source" for total return and dividend growth until then, and an accumulating fund\'s total return is its price return. Price growth is read on the listing the vendor picked (Price series column), which may differ from the line the broker trades. Domicile · tax: a US fund is a US payer (at the packs\' US rate); an Irish or Luxembourg UCITS pays gross (S 0%). Broker: the broker\'s own fund figures (broker_facts, from the connector\'s saved fund data); its 5-year return is labelled with the basis the connector states and is never called a total return when the basis is unknown. A window before the fund\'s launch reads "launched &lt;date&gt;". A total return marked ≈ is the price CAGR plus the trailing yield (total_return_basis: price_plus_ttm_yield), shown only where the broker\'s distribution ledger covers the window.</p>';
     $("#screen-funds").hidden = false;
     $("#screen-funds").innerHTML = '<div class="bar"><h3>Funds</h3><span class="state-line">Pick the funds separately: 1–3 per bucket (income, dividend growth, all cap, growth).</span></div>' +
       (frows.length ? '<div class="tscroll"><table id="t-funds">' + head(FC, fState, "f", "Pick") + "<tbody>" + frows.map(function (r) {
@@ -690,6 +732,7 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
     if (map[t.id]) { sState[map[t.id]] = t.value; renderScreen(); }
     if (t.id === "f-flag") { sState.hideFlag = t.value === "1"; renderScreen(); }
     if (t.id === "f-special") { sState.special = t.value === "1"; renderScreen(); }
+    if (t.id === "f-stage") { sState.stage = t.value; renderScreen(); }
     if (t.id === "w-special") { wState.special = t.checked; renderWlSummary(); }
   });
   document.addEventListener("input", function (ev) {
@@ -848,15 +891,15 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
   ]);
   // Gate 2: the investor picks the 10 to 15 names the portfolio builder may use, saved to
   // universe/<run> in the artifact db, or downloaded where the page has no database.
-  var MINU = 10, MAXU = 15, uni = new Set(), uniDirty = false, uniSaving = false, savedUni = null;
+  var MINU = FINALR[0], MAXU = FINALR[1], uni = new Set(), uniDirty = false, uniSaving = false, savedUni = null;
   function uniDoc() { return { run: RUN, names: Array.from(uni), saved_at: new Date().toISOString() }; }
   function pickBar() {
     var n = uni.size, ok = n >= MINU && n <= MAXU;
     var st = savedUni ? "Saved " + esc((savedUni.saved_at || "").replace("T", " ").slice(0, 16)) + (uniDirty ? " · unsaved changes" : "") : (uniDirty ? "Not saved yet" : "Nothing saved yet");
-    return '<span class="counter' + (ok ? " full" : "") + '">' + n + " for the portfolio (" + MINU + "–" + MAXU + ")</span>" +
+    return '<span class="counter' + (ok ? " full" : "") + '">' + n + " for the portfolio (" + rangeText(MINU, MAXU) + ")</span>" +
       '<button class="btn primary" type="button" id="save-uni"' + (!db || uniSaving || !uniDirty ? " disabled" : "") + ">" + (uniSaving ? "Saving…" : "Save portfolio names") + "</button>" +
       '<button class="btn" type="button" id="dl-uni"' + (n ? "" : " disabled") + '>Download</button><button class="btn ghost" type="button" id="copy-uni"' + (n ? "" : " disabled") + ">Copy</button>" +
-      '<span class="state-line" id="uni-state">' + st + (!ok ? " · tick " + MINU + " to " + MAXU + " names" : "") + "</span>";
+      '<span class="state-line" id="uni-state">' + st + (!ok ? " · tick " + rangeText(MINU, MAXU) + " names" : "") + "</span>";
   }
   async function saveUni() {
     if (!db || uniSaving) return;
