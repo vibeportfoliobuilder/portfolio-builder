@@ -28,6 +28,8 @@ for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64; d
 	cp -R scripts/git-hooks "$kit/scripts/git-hooks"
 	cp -R .codex "$kit/.codex"
 	cp -R .opencode "$kit/.opencode"
+	# /model-bench's scripts (stdlib Python), without their tests.
+	mkdir -p "$kit/scripts" && cp -R scripts/bench "$kit/scripts/bench" && rm -f "$kit"/scripts/bench/test_*.py
 	mkdir -p "$kit/data"
 	(cd dist && zip -qr "$name.zip" "$name")
 	rm -rf "$kit"

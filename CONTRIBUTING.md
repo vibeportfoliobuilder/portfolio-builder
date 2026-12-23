@@ -202,6 +202,9 @@ internal/stock/divscore      the dividend safety score
 internal/stock/returns       price and total returns, dividend growth, specials
 internal/agent/livetool      search, fetch-url and news tools with citation ledgers
 internal/{httpx,cache,store,docfmt,core,dotenv}   transport, raw cache, atomic writes, YAML
+internal/models              pb models apply: data/config.yaml models: into the agent files
+scripts/bench                /model-bench: sandbox, pb wrapper, step runner, scorer, blind review,
+                             builder mock check (stdlib Python; run by benchscripts_test.go)
 ```
 
 ## pb portfolio check and solve
@@ -246,5 +249,8 @@ internal/{httpx,cache,store,docfmt,core,dotenv}   transport, raw cache, atomic w
   `.claude/agents/`), the `<agent>-second.md` OpenCode pointers it marks as its own, and in
   `opencode.jsonc` only `model`, `small_model` and `providers`. The shipped files are the `claude`
   preset (`TestShippedFilesAreTheClaudePreset`); a model change is not a prompt change.
+- /model-bench copies the repository into a sandbox without `data/portfolio`, `data/secrets`,
+  `data/memory` and `data/sessions`; a fork lists its own private folders (and `block: <pb command>`
+  lines for its connector commands) in `.bench-exclude` at the root, a file of its own.
 - Prompts never hold an investor's personal facts, a country's rates or a broker's prices: those come
   from the profile and the packs.
