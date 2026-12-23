@@ -62,7 +62,8 @@ and dividend growth are "no source"; an accumulating fund's total return is its 
 A watchlist name whose connector series covers ten years (broker.yaml price_history, interval month,
 or a registered dossier source) is computed from those closes and its dividend_payments first: no
 Eulerpool request; source names the blocks, listing the line, and a horizon the ledger does not
-reach is "only K years from <source>" under n_a.
+reach is "only K years from <source>" under n_a. The same holds for a --screen row (stage 2 with
+--deep-only) whose data/stocks/<T>/ or data/etfs/<T>/ has such a series: from_connector lists them.
 Writes data/stocks/<T>/returns.yaml or data/etfs/<T>/returns.yaml; with --screen, fills each candidate's
 "returns" block in data/runs/<run>/screen.yaml (stocks and funds; duplicate fund ISINs are read once).
 Always refreshes data/benchmark.yaml (the S&P 500 via SPY, 1-2 requests) for pb derive's dividend score.
@@ -391,9 +392,23 @@ func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run strin
 	if deepOnly {
 		stageOneSkips(&doc, stage1)
 	}
+	var fromConnector []string
+	connectorRow := func(t string) {
+		mu.Lock()
+		defer mu.Unlock()
+		fromConnector = append(fromConnector, t)
+	}
 	pool(len(doc.Stocks), func(i int) {
 		c := &doc.Stocks[i]
 		if c.ISIN == "" || reused[c.ISIN] || (deepOnly && !deepRow(c.Stage)) {
+			return
+		}
+		// A connector series covering the ten years: no Eulerpool request for this row.
+		if f, ok := e.connectorReturns(kindStock, c.Ticker, false, nil, now); ok {
+			f = screenNotes(f)
+			c.Returns = &f
+			addStableGroups(c)
+			connectorRow(c.Ticker)
 			return
 		}
 		f, err := stockReturns(e.epNameCtx(ctx, target{Ticker: c.Ticker}, false), cl, c.ISIN, stockScale(c.Currency, c.MIC, ""), now)
@@ -421,6 +436,11 @@ func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run strin
 		if old, r := priorFundReturns(f.ISIN, priors); old != nil {
 			byISIN[f.ISIN] = carriedReturns(old, r)
 			reused[f.ISIN] = true
+			continue
+		}
+		if fig, ok := e.connectorFundReturns(doc.Funds, f.ISIN, now); ok {
+			byISIN[f.ISIN] = &fig
+			connectorRow(f.ISIN)
 			continue
 		}
 		byISIN[f.ISIN] = &returns.Figures{}
@@ -474,6 +494,10 @@ func (e *env) screenReturns(ctx context.Context, cl *eulerpool.Client, run strin
 	}
 	if len(reused) > 0 {
 		out["reused"] = len(reused)
+	}
+	if len(fromConnector) > 0 {
+		sort.Strings(fromConnector)
+		out["from_connector"] = fromConnector
 	}
 	if deepOnly {
 		out["stage1_skipped"] = stage1Rows(&doc)

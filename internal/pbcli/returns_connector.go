@@ -5,6 +5,7 @@ package pbcli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -135,4 +136,28 @@ func (e *env) namesConnectorReturns(t target, now time.Time) (connectorFigures, 
 	}
 	f, ok := e.connectorReturns(kind, t.Ticker, acc, y, now)
 	return connectorFigures{kind, f}, ok
+}
+
+// connectorFundReturns is connectorReturns for a screen fund ISIN: the first of its listings whose
+// connector series covers the ten years (the listings share one series).
+func (e *env) connectorFundReturns(funds []FundCandidate, isin string, now time.Time) (returns.Figures, bool) {
+	for _, c := range funds {
+		if c.ISIN != isin || c.Ticker == "" {
+			continue
+		}
+		if f, ok := e.connectorReturns(kindETF, c.Ticker, strings.EqualFold(c.Class, "Acc"), nil, now); ok {
+			return screenNotes(f), true
+		}
+	}
+	return returns.Figures{}, false
+}
+
+// screenNotes drops the total-return basis note, which the Screen page states once; the connector's
+// own notes (how its closes are adjusted) stay.
+func screenNotes(f returns.Figures) returns.Figures {
+	f.Notes = slices.DeleteFunc(f.Notes, func(n string) bool { return n == returns.TotalReturnNote })
+	if len(f.Notes) == 0 {
+		f.Notes = nil
+	}
+	return f
 }

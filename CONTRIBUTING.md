@@ -125,7 +125,7 @@ working. A count or figure where 0 is real is written whenever its block is pres
   `debt_to_fcf`) and `--md` a Sources column, only when a name has a source besides
   `financial_data.yaml` (Eulerpool-only output is unchanged); `pb facts` names `merged_from`;
   `pb get <T> --merged … --source` reads the merged view; `pb ep returns` computes a name from its
-  connector closes and ledger when they cover ten years. Commands reuse `env.MonthlyCloses` and
+  connector closes and ledger when they cover ten years (a `--screen` row too). Commands reuse `env.MonthlyCloses` and
   `env.DividendLedger`. `pb ep fetch --gaps-only` runs the merge offline and asks only for the
   sections behind the fields the strategy's rules lack; `--only` takes the documented routes of
   `eulerpool.Routes` (a route asks for its section). The estimate's days use the daily limit

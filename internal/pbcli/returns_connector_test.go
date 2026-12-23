@@ -81,3 +81,42 @@ func TestReturnsFromTheConnectorAskEulerpoolNothing(t *testing.T) {
 		t.Errorf("%v\n%s", asked, out)
 	}
 }
+
+func TestStageTwoRowsWithAConnectorSeriesAskNothing(t *testing.T) {
+	f := &fakeEP{okFor: 1 << 20}
+	useFakeEP(t, f)
+	data := t.TempDir()
+	twoStageScreen(t, data)
+	est := func() int {
+		return wouldRequest(t, run(t, data, "ep", "returns", "--screen", "--run", "2031-03-09", "--estimate", "--deep-only"))
+	}
+	before := est()
+	writeFile(t, filepath.Join(data, "stocks", "TSTA", "broker.yaml"), "as_of: \"2026-12-01\"\nsource: Test Broker\n"+connectorPrices(2014)+tstdLedger(2014, 1))
+	stockOnly := est()
+	writeFile(t, filepath.Join(data, "etfs", "TSTF", "broker.yaml"), "as_of: \"2026-12-01\"\nsource: Test Broker\n"+connectorPrices(2014))
+	both := est()
+	// A stock's returns are 3 requests; the fund's series 2 and more.
+	if before-stockOnly != 3 || stockOnly-both < 2 {
+		t.Errorf("deep-only estimate: %d, with the stock's series %d, with both %d", before, stockOnly, both)
+	}
+	hits := f.hits.Load()
+	m := decode(t, run(t, data, "ep", "returns", "--screen", "--run", "2031-03-09", "--deep-only"))
+	if got := m["screen"].(map[string]any)["from_connector"]; fmt.Sprint(got) != "[TSTA XX0000000101]" {
+		t.Errorf("from_connector %v", got)
+	}
+	if n := f.hits.Load() - hits; int(n) != both {
+		t.Errorf("the vendor saw %d requests, the estimate said %d", n, both)
+	}
+	var doc ScreenDoc
+	readYAMLFile(t, filepath.Join(data, "runs", "2031-03-09", "screen.yaml"), &doc)
+	for _, c := range doc.Stocks {
+		if c.Ticker == "TSTA" && (c.Returns == nil || !strings.HasPrefix(c.Returns.Source, "broker.yaml price_history") || c.Returns.TotalReturn["5y"] == nil) {
+			t.Errorf("TSTA's returns %+v", c.Returns)
+		}
+	}
+	for _, c := range doc.Funds {
+		if c.Ticker == "TSTF" && (c.Returns == nil || !strings.HasPrefix(c.Returns.Source, "broker.yaml price_history") || c.Returns.PriceCAGR["10y"] == nil) {
+			t.Errorf("TSTF's returns %+v", c.Returns)
+		}
+	}
+}
