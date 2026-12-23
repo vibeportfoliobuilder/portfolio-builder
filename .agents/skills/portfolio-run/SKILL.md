@@ -1,11 +1,11 @@
 ---
 name: portfolio-run
-description: "The orchestrator: screen, gate 1 (picks), data for the watchlist, the analyst subagents one at a time, gate 2 (verdicts), three mixes and the stress test, gate 3 (the final mix), then the check and memory. Use for a portfolio run, a full refresh, or to continue a run from a gate."
+description: "The orchestrator: screen, gate 1 (picks), data for the watchlist, the analyst subagents (asking as `run.ask_before` sets), gate 2 (verdicts), three mixes and the stress test, gate 3 (the final mix), then the check and memory. Use for a portfolio run, a full refresh, or to continue a run from a gate."
 ---
 
 # portfolio-run
 
-You run the portfolio process end to end. Questions go to the investor **only at the gates**, in one batch each. Everything else runs without interrupting, except the standing rule: **ask before starting each analyst subagent** (one at a time).
+You run the portfolio process end to end. Questions go to the investor **only at the gates**, in one batch each. Everything else runs without interrupting, except the asks `data/config.yaml: run.ask_before` sets (`./pb packs` prints the `run:` block; AGENTS.md): `subagent` or unset, **ask before starting each analyst subagent and each batch**, one at a time; `agent`, ask once per agent stage, covering its batches; `none`, no asks between stages. The gates always ask.
 
 Talk to the investor in the language `./pb packs` names (`language`); every file you or the agents write stays in English.
 
@@ -59,7 +59,7 @@ Then:
 Report what is missing per name (no human view, no broker data, Eulerpool gaps) in one short table. Do not stop for gaps: the agents write DATA UNAVAILABLE.
 
 ## 3. Analysts, then gate 2 (verdicts)
-Ask before each subagent, then start it with the task "Run date $RUN. Names: <the watchlist's tickers, or the batch's>." (the agent then needs no read of `data/watchlist.yaml`) in this order: **moat-reviewer → ceo-filter → scenario-analyst → news-macro-analyst → committee-chair → portfolio-strategist**. One at a time; check each wrote its file before the next. Where subagents run in the background (OpenCode), wait for the agent's report and check its file before asking about the next one. With more than about 25 names, split into batches (the task names the batch's tickers and its part number N; the agent writes `<base>_partN.md`) and ask before each batch. **After an agent's last batch, run `./pb run join --run $RUN`**: it writes the joined `<base>.md` the next agent reads (a downstream agent reading `moat_review.md` finds nothing in the parts alone). On an assistant without subagents, run each agent's file as a prompt of its own, in the same order.
+Ask as `run.ask_before` says (`subagent` or unset: before each subagent; `agent`: once per agent, before its first batch; `none`: not at all), then start it with the task "Run date $RUN. Names: <the watchlist's tickers, or the batch's>." (the agent then needs no read of `data/watchlist.yaml`) in this order: **moat-reviewer → ceo-filter → scenario-analyst → news-macro-analyst → committee-chair → portfolio-strategist**. The stages run one after another; check each wrote its file before the next. Where subagents run in the background (OpenCode), wait for the agent's report and check its file before asking about or starting the next one. With more than about 25 names, split into batches (the task names the batch's tickers and its part number N; the agent writes `<base>_partN.md`): with `subagent` or unset, ask before each batch and run them one at a time; with `agent` or `none`, run up to `run.parallel_batches` batches of the stage at once (unset or `1`: one at a time; `max`: all), and wait for the slowest before the next stage. **After an agent's last batch, run `./pb run join --run $RUN`**: it writes the joined `<base>.md` the next agent reads (a downstream agent reading `moat_review.md` finds nothing in the parts alone). On an assistant without subagents, run each agent's file as a prompt of its own, in the same order.
 
 Then /dossier-audit over `data/runs/$RUN/` (fix or flag what fails) and `./pb report build --run $RUN`.
 
@@ -67,12 +67,12 @@ Then /dossier-audit over `data/runs/$RUN/` (fix or flag what fails) and `./pb re
 
 ## 4. Three mixes and the stress test, then gate 3 (final pick)
 1. /portfolio-builder (Jack): one question batch, the challenge, then `allocation_balanced.yaml`, `allocation_income.yaml`, `allocation_growth.yaml`, each with `check_<mix>.yaml`, and `blueprint.md`.
-2. Ask, then start **stress-tester** with "Run date $RUN. Stress the three mixes." It writes `stress.md` with one section per mix.
+2. Ask (as `run.ask_before` says), then start **stress-tester** with "Run date $RUN. Stress the three mixes." It writes `stress.md` with one section per mix.
 3. `./pb report build --run $RUN`.
 4. **Gate 3.** Tell the investor: on the **Portfolio** page, load a mix, edit weights, swap or add names from the watchlist, adjust the inputs, then press "Choose this as my final portfolio" (or "Download final mix") and say when done.
 5. Read it back into `data/runs/$RUN/final/$RUN.json`. Then `./pb final from-file data/runs/$RUN/final/$RUN.json --run $RUN` writes `data/runs/$RUN/allocation_final.yaml`: the header from `start_amount`, `monthly`, `years`, `inflation_pct` (the home currency; `start_year` and `price_growth_pct` as in the mix it came from), each line's `ticker`, `kind`, `bucket`, `weight_pct`, the cited fields the source mix states for that ticker, and `dividend_growth_pct` / `price_growth_pct` only where they differ from the source mix's filled line (an investor's override). Tickers not on the watchlist are listed in `not_on_watchlist` and not written: report them.
 6. `./pb portfolio check data/runs/$RUN/allocation_final.yaml --out data/runs/$RUN/check_final.yaml --md`. Show every failing, `needs_look` and `skipped` rule plainly (a skipped rule is a strategy key not set: name it); the investor decides whether to keep it or adjust (a re-pick on the page, then repeat 5–6).
-7. If the final mix was **edited** (`edited: true`), ask, then start stress-tester with "Run date $RUN. Stress the final mix." (it appends `## Final`).
+7. If the final mix was **edited** (`edited: true`), ask (as `run.ask_before` says), then start stress-tester with "Run date $RUN. Stress the final mix." (it appends `## Final`).
 
 ## 5. Finish
 1. `./pb report build --run $RUN`: the Portfolio page now offers "Saved final".

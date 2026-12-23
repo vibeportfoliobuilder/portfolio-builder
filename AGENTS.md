@@ -43,7 +43,12 @@ mix), in one batch each. /portfolio-run has the steps.
   file as its own prompt, in order.
 - Skills (`.agents/skills/`): /portfolio-run, /screen-analyst, /portfolio-builder, /profile,
   /country-research, /broker-connector, /dossier-audit, /pb-repair (when a `./pb` command breaks).
-- **One subagent at a time.** Ask the investor before starting each further subagent.
+- **When to ask between subagents comes from the settings:** `data/config.yaml: run:` (`./pb packs`
+  prints it). `run.ask_before`: `subagent` (or unset) runs one subagent at a time and asks the
+  investor before each, every batch included; `agent` asks once per agent stage, covering all its
+  batches, which then run up to `run.parallel_batches` at once; `none` asks nothing between stages
+  (the three gates still ask). The asks exist because every subagent costs money and data quota, and
+  the investor may want to read each file before the next.
 
 ## pb, the data tool
 ```sh
@@ -69,7 +74,9 @@ prints a Red flags section first when there is one. `--watchlist` reads `data/wa
 `years.-3:` the last three), statements with `./pb facts`,
 one name's section of a run file with `./pb run section`, headlines with `./pb news list`. A whole
 data file read once stays in the context for every later turn. Run a long command once and keep its
-output (`--md`, or a file in the run folder) rather than re-running it to re-read it. Edit files with
+output (`--md`, or a file in the run folder) rather than re-running it to re-read it. Run one
+command per shell call, never several joined with `&&`, `;` or `|`: some assistants refuse a
+chained command. Edit files with
 the editor tool, not `sed -i` (GNU and BSD differ). If a command fails or its data looks wrong, use
 /pb-repair.
 
