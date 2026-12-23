@@ -24,6 +24,11 @@ It also prints your strategy (data/profile/strategy.yaml) and strategy_unset: th
 set, whose rules are skipped. The strategy key veto lists the chair's veto flags from a closed set
 (edgar_red_flag_12m, late_filing, dividend_cut_12m, safe_dividend_fail, moat_none, negative_fcf_3y;
 an unknown flag is an error); pb derive writes the hits to derived.yaml vetoes_hit.
+run_sizes are the process sizes (screen_stocks, screen_funds,
+screen_deep_stocks, screen_deep_funds, screen_deep_peers_per_sector, watchlist_stocks, watchlist_funds,
+final_names): how many rows the screen drafts and deepens and how many names each gate takes. They are
+not investment limits: an unset one is today's value (set: false), never a skipped rule, so they are
+not listed under strategy_unset.
 eulerpool is the Eulerpool settings in force, each with where it came from (env, data/config.yaml or
 pb's default; a pb ep flag still beats both for one run): reserve, daily_limit (absent: no local daily
 cap), and the cache lifetimes quote_hours, fundament_days and max_age_days (the prune age).
@@ -56,6 +61,7 @@ Env PB_EP_RESERVE and PB_EP_DAILY_LIMIT beat the eulerpool block; a pb ep flag b
 				"broker":           a.Broker,
 				"strategy":         a.Strategy,
 				"strategy_unset":   a.Strategy.Unset(),
+				"run_sizes":        a.Strategy.RunSizes(),
 			}
 			if ep, err := resolveEP(nil); err != nil {
 				out["eulerpool"] = map[string]string{"error": err.Error()}
@@ -136,6 +142,7 @@ func packsBrief(a pack.Set) map[string]any {
 		"fees":            fees,
 		"strategy":        a.Strategy,
 		"strategy_unset":  a.Strategy.Unset(),
+		"run_sizes":       a.Strategy.RunSizes(),
 	}
 }
 

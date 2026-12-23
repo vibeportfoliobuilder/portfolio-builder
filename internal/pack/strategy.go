@@ -98,6 +98,16 @@ type Strategy struct {
 	// stock, the discount rate; TerminalGrowthPct is the growth after year 10 in the two-stage view.
 	HurdleReturnPct   *float64 `yaml:"hurdle_return_pct,omitempty" json:"hurdle_return_pct,omitempty"`
 	TerminalGrowthPct *float64 `yaml:"terminal_growth_pct,omitempty" json:"terminal_growth_pct,omitempty"`
+	// Run sizes (runsizes.go): process sizes, not investment limits. Unset is today's value,
+	// never a skipped rule.
+	ScreenStocks             *int       `yaml:"screen_stocks,omitempty" json:"screen_stocks,omitempty"`
+	ScreenFunds              *int       `yaml:"screen_funds,omitempty" json:"screen_funds,omitempty"`
+	ScreenDeepStocks         *int       `yaml:"screen_deep_stocks,omitempty" json:"screen_deep_stocks,omitempty"`
+	ScreenDeepFunds          *int       `yaml:"screen_deep_funds,omitempty" json:"screen_deep_funds,omitempty"`
+	ScreenDeepPeersPerSector *int       `yaml:"screen_deep_peers_per_sector,omitempty" json:"screen_deep_peers_per_sector,omitempty"`
+	WatchlistStocks          *SizeRange `yaml:"watchlist_stocks,omitempty" json:"watchlist_stocks,omitempty"`
+	WatchlistFunds           *SizeRange `yaml:"watchlist_funds,omitempty" json:"watchlist_funds,omitempty"`
+	FinalNames               *SizeRange `yaml:"final_names,omitempty" json:"final_names,omitempty"`
 	// Custom holds keys a private layer's own rules read; the engine ignores it.
 	Custom map[string]any `yaml:"custom,omitempty" json:"custom,omitempty"`
 }
@@ -125,7 +135,7 @@ func (s Strategy) Unset() []string {
 	t := v.Type()
 	for i := range t.NumField() {
 		name, _, _ := strings.Cut(t.Field(i).Tag.Get("yaml"), ",")
-		if name == "" || name == "custom" {
+		if name == "" || name == "custom" || isRunSize(name) {
 			continue
 		}
 		if v.Field(i).IsZero() {
