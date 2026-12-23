@@ -105,6 +105,10 @@ type Comment struct {
 	Title string `yaml:"title" json:"title"`
 	Date  string `yaml:"date,omitempty" json:"date,omitempty"`
 	Text  string `yaml:"text" json:"text"`
+	// FairValue is the fair value a dated note states, when the writer records it (optional); pb
+	// derive takes a newer note's figure over fair_value and keeps the older one as history.
+	FairValue         float64 `yaml:"fair_value,omitempty" json:"fair_value,omitempty"`
+	FairValueCurrency string  `yaml:"fair_value_currency,omitempty" json:"fair_value_currency,omitempty"`
 }
 
 // commentLimit keeps human_view.yaml small: the agents read the headline fields first.

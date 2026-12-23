@@ -168,6 +168,10 @@ working. A count or figure where 0 is real is written whenever its block is pres
 - `data/runs/<date>/peer_inputs.yaml` (read by `pb peers`): `names: [{ticker, peers: [{ticker,
   isin, source}]}]`, at most 4 peers a name, `source` required. A peer is read from a watchlist
   dossier or a stage-2 screen row only, never fetched.
+- `human_view.yaml: commentary[].fair_value` and `fair_value_currency`: the fair value a dated note
+  states. `pb derive` takes the newest note dated after `fair_value_as_of` (this field, else one
+  figure read from the note's text) as `derived.yaml: human_view.fair_value`, with `fair_value_source`
+  naming the note and the older figure under `fair_value_history`.
 
 ## Code rules
 - Imports point downward: `internal/pbcli` → `internal/rules` → `internal/stock/*`, `internal/pack`, `internal/lp`;

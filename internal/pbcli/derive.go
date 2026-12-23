@@ -33,14 +33,18 @@ type Derived struct {
 	Country          string `yaml:"country" json:"country"`
 	DividendCurrency string `yaml:"dividend_currency,omitempty" json:"dividend_currency,omitempty"`
 	// The currency the company declares, and why dividend_currency (what the broker credits) differs.
-	DividendCurrencyDeclared string              `yaml:"dividend_currency_declared,omitempty" json:"dividend_currency_declared,omitempty"`
-	DividendCurrencyBasis    string              `yaml:"dividend_currency_basis,omitempty" json:"dividend_currency_basis,omitempty"`
-	Price                    *float64            `yaml:"price,omitempty" json:"price,omitempty"`
-	PriceCurrency            string              `yaml:"price_currency,omitempty" json:"price_currency,omitempty"`
-	MarketCapUSDm            *float64            `yaml:"market_cap_usd_m,omitempty" json:"market_cap_usd_m,omitempty"`
-	YieldPct                 *float64            `yaml:"yield_pct,omitempty" json:"yield_pct,omitempty"`
-	DividendGrowth           map[string]*float64 `yaml:"dividend_growth_pct" json:"dividend_growth_pct"`
-	PayoutPct                *float64            `yaml:"payout_pct,omitempty" json:"payout_pct,omitempty"`
+	DividendCurrencyDeclared string   `yaml:"dividend_currency_declared,omitempty" json:"dividend_currency_declared,omitempty"`
+	DividendCurrencyBasis    string   `yaml:"dividend_currency_basis,omitempty" json:"dividend_currency_basis,omitempty"`
+	Price                    *float64 `yaml:"price,omitempty" json:"price,omitempty"`
+	PriceCurrency            string   `yaml:"price_currency,omitempty" json:"price_currency,omitempty"`
+	// PriceAsOf is financial_data.yaml's price date; StalePrice is set when broker.yaml is newer by
+	// more than a week (derive_fresh.go).
+	PriceAsOf      string              `yaml:"price_as_of,omitempty" json:"price_as_of,omitempty"`
+	StalePrice     *StalePrice         `yaml:"stale_price,omitempty" json:"stale_price,omitempty"`
+	MarketCapUSDm  *float64            `yaml:"market_cap_usd_m,omitempty" json:"market_cap_usd_m,omitempty"`
+	YieldPct       *float64            `yaml:"yield_pct,omitempty" json:"yield_pct,omitempty"`
+	DividendGrowth map[string]*float64 `yaml:"dividend_growth_pct" json:"dividend_growth_pct"`
+	PayoutPct      *float64            `yaml:"payout_pct,omitempty" json:"payout_pct,omitempty"`
 	// PayoutNote explains an absent or corrected payout: "n/a (loss)", a one-off loss quarter.
 	PayoutNote   string              `yaml:"payout_note,omitempty" json:"payout_note,omitempty"`
 	FCFPayoutPct *float64            `yaml:"fcf_payout_pct,omitempty" json:"fcf_payout_pct,omitempty"`
@@ -72,6 +76,11 @@ type Derived struct {
 	YoCPath *NameYoCPath `yaml:"yoc_path,omitempty" json:"yoc_path,omitempty"`
 	// MaxDrawdownPct is returns.yaml's worst month-end peak-to-trough fall (negative, percent).
 	MaxDrawdownPct *float64 `yaml:"max_drawdown_pct,omitempty" json:"max_drawdown_pct,omitempty"`
+	// MaxDrawdownFrom and MaxDrawdownTo are the peak and trough months; MaxDrawdownSource the series
+	// it was read from (returns.yaml, else financial_data.yaml price.monthly_closes, else broker.yaml).
+	MaxDrawdownFrom   string `yaml:"max_drawdown_from,omitempty" json:"max_drawdown_from,omitempty"`
+	MaxDrawdownTo     string `yaml:"max_drawdown_to,omitempty" json:"max_drawdown_to,omitempty"`
+	MaxDrawdownSource string `yaml:"max_drawdown_source,omitempty" json:"max_drawdown_source,omitempty"`
 	// TTMUsed is the trailing-twelve-month block after pb repair, present only when a repair changed
 	// it (data_gaps says which); it replaces financial_data.yaml's ttm.statements for this name.
 	TTMUsed *eulerpool.Statements `yaml:"ttm_used,omitempty" json:"ttm_used,omitempty"`
@@ -94,6 +103,18 @@ type HumanViewSummary struct {
 	// FXNote cites the rates when the price and the fair value are in different currencies.
 	FXNote      string `yaml:"fx_note,omitempty" json:"fx_note,omitempty"`
 	Uncertainty string `yaml:"uncertainty,omitempty" json:"uncertainty,omitempty"`
+	// FairValueCurrency repeats Currency, normalised; FairValueInPriceCurrency is the fair value the
+	// P/FV divides by, and FXSource the macro.yaml rates and dates it was converted at.
+	FairValueCurrency        string   `yaml:"fair_value_currency,omitempty" json:"fair_value_currency,omitempty"`
+	FairValueInPriceCurrency *float64 `yaml:"fair_value_in_price_currency,omitempty" json:"fair_value_in_price_currency,omitempty"`
+	FXSource                 string   `yaml:"fx_source,omitempty" json:"fx_source,omitempty"`
+	// FairValueAsOf dates the fair value (fair_value_as_of, else report_date, else a newer note's
+	// date), FairValueAgeDays its age today, FairValueSource the field it came from.
+	FairValueAsOf    string `yaml:"fair_value_as_of,omitempty" json:"fair_value_as_of,omitempty"`
+	FairValueAgeDays *int   `yaml:"fair_value_age_days,omitempty" json:"fair_value_age_days,omitempty"`
+	FairValueSource  string `yaml:"fair_value_source,omitempty" json:"fair_value_source,omitempty"`
+	// FairValueHistory keeps the older fair value a newer dated note replaced.
+	FairValueHistory []FairValuePoint `yaml:"fair_value_history,omitempty" json:"fair_value_history,omitempty"`
 }
 
 // TargetSummary is the broker's analyst consensus (broker.yaml: company): a secondary human view,
@@ -212,6 +233,22 @@ an unset key skips its rule ("skipped", saying which key), never a default:
            (rules.safe_dividend fail), moat_none (the human view's moat is None), negative_fcf_3y (FCF
            below zero in each of the last three fiscal years). Hits go to vetoes_hit ([] when none),
            flags the data cannot settle to vetoes_unchecked. Unset key: no vetoes_hit.
+Also written (each names its source; a missing input is a data_gaps line or an n_a reason):
+  fair value  human_view.fair_value, fair_value_currency, fair_value_as_of and fair_value_age_days; a
+           dated commentary note newer than fair_value that states one (its fair_value field, else one
+           figure read from its text) replaces it, the older kept under fair_value_history; P/FV divides
+           the price by fair_value_in_price_currency, converted at data/macro.yaml's rates (fx_source).
+  freshness price_as_of; stale_price (both dates, the broker's price) when broker.yaml is more than 7 days
+           newer than financial_data.yaml's price.
+  drawdown max_drawdown_pct with max_drawdown_from/to (peak and trough months): returns.yaml, else
+           financial_data.yaml price.monthly_closes, else broker.yaml price_history.
+  quality  data_gaps lines "data quality: …": share counts jumping by a split factor, a one-off dividend
+           year at either end of a growth rate, revenue or assets ×3 (debt ×2) in a year, payout_pct
+           against the per-share payout, dividend_currency following broker.yaml's declared currency,
+           and ratios (roic, roe, roa) or a quarter's revenue, op_income or net_income that another stock
+           states to the last digit. The cross-name check compares each derived name with the other
+           names of the call and every stock in data/watchlist.yaml (pb derive --watchlist flags both
+           sides; one name alone is compared, but only its own file is rewritten).
 Examples:
   pb derive KO PEP
   pb derive --watchlist --md`,
@@ -229,10 +266,13 @@ Examples:
 					errs = append(errs, t.Ticker+": "+err.Error())
 					continue
 				}
-				if _, err := e.writeYAML(d, "stocks", t.Ticker, "derived.yaml"); err != nil {
+				out = append(out, d)
+			}
+			e.crossNameChecks(out)
+			for _, d := range out {
+				if _, err := e.writeYAML(d, "stocks", d.Ticker, "derived.yaml"); err != nil {
 					return err
 				}
-				out = append(out, d)
 			}
 			if e.md {
 				return e.deriveMD(out, errs)
@@ -360,15 +400,7 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 		hvp = &hv
 	}
 	if hvp != nil && hv.IsCovered() {
-		m := &HumanViewSummary{Moat: hv.Moat, MoatTrend: hv.MoatTrend, FairValue: hv.FairValue, Currency: hv.FairValueCurrency, Uncertainty: hv.Uncertainty}
-		if hv.FairValue > 0 && d.Price.Current != nil {
-			if p, note, ok := fx.priceToFairValue(*d.Price.Current, d.PriceCurrency, hv.FairValue, hv.FairValueCurrency); ok {
-				m.PriceToFairValue, m.FXNote = p, note
-			} else {
-				out.DataGaps = append(out.DataGaps, note)
-			}
-		}
-		out.HumanView = m
+		out.HumanView = e.humanViewSummary(&out, d, hv, fx)
 	}
 	if lyOK && ly.Company != nil {
 		co := ly.Company
@@ -377,9 +409,14 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 			out.DividendCurrency = normCcy(ly.Instrument.Currency)
 		}
 	}
+	if lyOK {
+		declaredDividendCurrency(&out, ly)
+	}
 	e.creditedCurrency(&out, t, ly)
 	out.Rules = rules.Evaluate(in)
 	e.deriveReturns(&out, t.Ticker)
+	e.deriveDrawdown(&out, d, ly, lyOK)
+	deriveFreshness(&out, d, ly, lyOK)
 	// No yield and no dividend history is no dividend (as for the n_a reasons), so R1b/R3 do not apply.
 	trYield := out.YieldPct
 	if trYield == nil && !in.HasDividendHistory {
@@ -397,6 +434,7 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 	sc := divscore.Compute(scoreInput(d, out, edp, e.benchCloses(), e.now().UTC()))
 	out.DividendSafety = &sc
 	e.chairChecks(&out, d, hvp, edp)
+	out.DataGaps = append(out.DataGaps, dataQuality(d, out)...)
 	return out, nil
 }
 
