@@ -241,5 +241,10 @@ internal/{httpx,cache,store,docfmt,core,dotenv}   transport, raw cache, atomic w
   of its own, in the order AGENTS.md gives.
 - `opencode.jsonc` mirrors `.claude/settings.json`: change both together. A hook in
   `.claude/settings.json` has its OpenCode twin in `.opencode/plugins/` (loaded without a config entry).
+- `pb models apply` (`internal/models`) writes `data/config.yaml: models:` into the agent files: only
+  the `model:` lines (`model =` in a Codex pointer, OpenAI models only; Claude aliases only in
+  `.claude/agents/`), the `<agent>-second.md` OpenCode pointers it marks as its own, and in
+  `opencode.jsonc` only `model`, `small_model` and `providers`. The shipped files are the `claude`
+  preset (`TestShippedFilesAreTheClaudePreset`); a model change is not a prompt change.
 - Prompts never hold an investor's personal facts, a country's rates or a broker's prices: those come
   from the profile and the packs.

@@ -31,3 +31,7 @@ test-scripts: ## Run the Python tests of scripts/ and the secrets hooks (needs p
 test-live: ## Run the live gates with .env (Eulerpool, Tavily, EDGAR, the example screener)
 	$(WITH_ENV) PB_LIVE_EULERPOOL=1 PB_LIVE_TAVILY=1 PB_LIVE_EDGAR=1 PB_LIVE_LIGHTYEAR=1 \
 		go test -count=1 -timeout $(LIVE_TIMEOUT) -run Live ./...
+
+.PHONY: models
+models: build ## Write data/config.yaml's models: into the agent files (DRY=1: only the diff)
+	./pb models apply $(if $(DRY),--dry-run,--md)

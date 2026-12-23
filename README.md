@@ -109,6 +109,48 @@ button, and tell it where the file went.
 Until your own country and broker are set up, the tool uses made-up examples called Exampleland and
 Example Broker, and says so. Every tax and fee figure is then an example.
 
+## Choosing the models
+
+Each analyst's model is set in one place, `data/config.yaml`, and `./pb models apply` (or
+`make models`; `make models DRY=1` shows the changes first) writes it into the agent files of all
+three assistants. `./pb models --md` shows which assistant runs which model:
+- **OpenCode** runs any provider's model, by the name its `/models` lists
+  (`<provider>/<model>`, `#high` for the effort). It also gets the conversation's model and the
+  **title model** (`small_model`): OpenCode sends the first message of every new session to it, so
+  leaving it unset sends that message to a default model of OpenCode's own choosing.
+- **Claude Code** runs Claude models only: an analyst set to another provider's model keeps its
+  Claude model (opus or sonnet) there.
+- **Codex** is given OpenAI models only; otherwise it runs the session's model.
+
+```yaml
+models:
+  default: <provider>/deepseek-v4.1-flash      # every analyst not named below
+  agents:
+    scenario-analyst: <provider>/minimax-m4
+    moat-reviewer: {model: <provider>/deepseek-v4.1-flash, second: <provider>/minimax-m4}
+  settings:                                    # optional, per model
+    <provider>/deepseek-v4.1-flash:
+      limit: {context: 1048576, output: 65536} # the real limits, from the provider's model list
+      provider: {data_collection: deny}        # the provider's routing options, passed as written
+```
+`second:` (moat-reviewer, ceo-filter, scenario-analyst, news-macro-analyst) runs that analyst twice,
+independently, on two models; the chair reads both versions and rules on every point where they
+disagree (`./pb run compare`). **Pin each model's limits** under `settings:` when you use a provider
+other than Claude: OpenCode takes a model's output limit from a public catalogue that it refreshes
+on its own, and a wrong figure there cuts every answer short (a run that stops with `output-limit`
+needs this fix).
+
+Four presets, a starting point (the cost is a lower bound for a run of about 50 names at late-2026
+prices; real runs cost up to about 1.5 times as much). Which one to use is your decision; test a
+new model with /model-bench before you switch.
+
+| Preset | Models | Cost per run |
+|---|---|---|
+| `budget` | DeepSeek V4.1 Flash for every agent; the builder with the solver | about $2 |
+| `best-reports` | `budget`, plus MiniMax M4 for scenario-analyst and portfolio-strategist | about $13 |
+| `double-research` | moat, CEO, scenario and news run on DeepSeek **and** MiniMax (`second:`); a DeepSeek chair reads both; MiniMax strategist; DeepSeek builder (solver) and stress | about $25 |
+| `claude` | Opus for the scenarios, the chair and the strategist, Sonnet for the rest (the files as shipped) | your Claude plan |
+
 ## Your data stays yours
 
 Everything about you is in the `data` folder: your profile, strategy, runs and notes. It never

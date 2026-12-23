@@ -82,6 +82,7 @@ Typical run:
 	root.AddCommand(lyCmd(e), epCmd(e), edgarCmd(e), deriveCmd(e), portfolioCmd(e), screenCmd(e), watchlistCmd(e), finalCmd(e), getCmd(e), reportCmd(e), runCmd(e),
 		searchCmd(e), fetchURLCmd(e), newsCmd(e), packsCmd(e), factsCmd(e), scenarioCmd(e), callTextCmd(e), impliedCmd(e))
 	root.AddCommand(peersCmd(e))
+	root.AddCommand(modelsCmd(e))
 	for _, f := range extraCommands {
 		root.AddCommand(f(e))
 	}
