@@ -65,7 +65,10 @@ runs only while that pack is active, and several connectors can live side by sid
 - `pbcli.RegisterDossierSource(brokerKey, f)`: where the merge reads a name's dossier blocks
   (`f(dataDir, kind, ticker) (*broker.Blocks, error)`, kind `stock` or `etf`), for a connector that
   keeps them outside `broker.yaml`; it reads files only (nothing runs on the network inside `pb`).
-  nil blocks, or no source registered, is the blocks in the name's `broker.yaml`.
+  nil blocks, or no source registered, is the blocks in the name's `broker.yaml`. A source that
+  combines two providers (a broker and a research connector) returns one set and may put the
+  other's in `Blocks.Second` (named by `SecondFile`): the merge never chooses it, and flags
+  `sources_disagree` where its trailing ratios or dividends differ from the chosen ones.
 - `pbcli.RegisterReportExtension(f)` with `report.RegisterPage(page)`: data under the report's
   `extra`, and an extra report page (CSS, navigation button, view, script).
 - `pbcli.RegisterReviewExtension(f)`: rows of its own in `pb run review` (an account's received

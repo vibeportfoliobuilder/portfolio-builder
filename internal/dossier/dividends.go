@@ -70,6 +70,14 @@ func Dividends(in Inputs, need int) (Ledger, bool) {
 			}
 		}
 	}
+	// The connector's second provider is compared, never chosen.
+	if b := in.Connector.Second; b != nil && slices.Contains(in.Order.For(BlockDividends), Connector) {
+		if o, ok := connectorLedger(b.DividendPayments, cmp.Or(in.Connector.SecondFile, in.connectorFile()+" (second provider)")+" dividend_payments", in.AsOf); ok {
+			if d, ok := compareLedgers(l, o); ok {
+				l.Origin.SourcesDisagree = append(l.Origin.SourcesDisagree, d)
+			}
+		}
+	}
 	return l, true
 }
 

@@ -19,6 +19,11 @@ type Blocks struct {
 	Ratios           *Ratios           `yaml:"ratios,omitempty" json:"ratios,omitempty"`
 	Estimates        *Estimates        `yaml:"estimates,omitempty" json:"estimates,omitempty"`
 	Holdings         *Holdings         `yaml:"holdings_all,omitempty" json:"holdings_all,omitempty"`
+	// Second is a second provider's blocks behind the same connector (a research connector beside
+	// the broker), from SecondFile. The merge never chooses them over these: where both give a
+	// figure and they differ, it keeps both and flags sources_disagree, never averaging.
+	Second     *Blocks `yaml:"-" json:"-"`
+	SecondFile string  `yaml:"-" json:"-"`
 }
 
 // Blocks are a stock file's dossier blocks.

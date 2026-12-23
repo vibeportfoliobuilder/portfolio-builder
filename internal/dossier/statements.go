@@ -260,6 +260,8 @@ func TrailingRatios(in Inputs) map[string]Ratio {
 		return len(order)
 	}
 	ts = slices.DeleteFunc(ts, func(t trailing) bool { return rank(t.origin.Kind) == len(order) })
+	second, hasSecond := secondTrailing(in)
+	hasSecond = hasSecond && rank(Connector) < len(order)
 	slices.SortStableFunc(ts, func(a, b trailing) int { return rank(a.origin.Kind) - rank(b.origin.Kind) })
 	out := map[string]Ratio{}
 	for _, f := range RatioFields {
@@ -295,9 +297,26 @@ func TrailingRatios(in Inputs) map[string]Ratio {
 				r.Origin.SourcesDisagree = append(r.Origin.SourcesDisagree, Disagreement{Source: t.origin.Source, Period: "twelve months to " + t.end, Value: *t.values[f], Chosen: *r.Value})
 			}
 		}
+		if v := second.values[f]; hasSecond && v != nil && differ(*v, *r.Value, ratioRel, ratioAbs(f)) {
+			r.Origin.SourcesDisagree = append(r.Origin.SourcesDisagree, Disagreement{Source: second.origin.Source, Period: "twelve months to " + second.end, Value: *v, Chosen: *r.Value})
+		}
 		out[f] = r
 	}
 	return out
+}
+
+// secondTrailing is the latest twelve months of the connector's second provider
+// (broker.Blocks.Second), compared with the chosen value only.
+func secondTrailing(in Inputs) (trailing, bool) {
+	b := in.Connector.Second
+	if b == nil {
+		return trailing{}, false
+	}
+	s, ok := connectorStatements(b.Statements, cmp.Or(in.Connector.SecondFile, in.connectorFile()+" (second provider)"))
+	if !ok {
+		return trailing{}, false
+	}
+	return statementTrailing(s)
 }
 
 func isFresh(end string, asOf time.Time) bool {
