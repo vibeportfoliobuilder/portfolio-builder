@@ -1,0 +1,85 @@
+# Made-up company: a steady quarterly payer with twelve fully paid fiscal years at the vendor.
+as_of: "2026-12-01"
+source: eulerpool
+isin: XX0000000011
+ticker: TSTD
+currency: XTS
+price_currency: XTS
+units: Monetary amounts in millions of XTS.
+identity: {name: Testdiv Corp, country: XT, sector: Consumer Staples, industry: Beverages}
+price: {current: 50, price_as_of: "2026-11-28", market_cap: 50000, cagr_1y: 4.1, cagr_5y: 6.2, cagr_10y: 7.3}
+ratios: {payout_ratio: 60, fcf_payout_ratio: 70, ocf_payout_ratio: 50, debt_to_fcf: 3.5, dividend_yield: 4, pe: 15}
+ttm:
+  period_end: "2026-09-30"
+  statements: {revenue: 10000, op_income: 2500, net_income: 2000, ocf: 2400, capex: 700, fcf: 1700, total_debt: 6000, cash_and_st_inv: 1000, dividends_paid: 1200}
+years:
+- fiscal_year: 2016
+  period_end: "2016-12-31"
+  statements: {revenue: 6000, op_income: 1500, net_income: 1200, ocf: 1500, capex: 428, fcf: 1072, total_debt: 6000, cash_and_st_inv: 900, dividends_paid: 720}
+- fiscal_year: 2017
+  period_end: "2017-12-31"
+  statements: {revenue: 6400, op_income: 1600, net_income: 1280, ocf: 1600, capex: 457, fcf: 1143, total_debt: 6000, cash_and_st_inv: 900, dividends_paid: 768}
+- fiscal_year: 2018
+  period_end: "2018-12-31"
+  statements: {revenue: 6800, op_income: 1700, net_income: 1360, ocf: 1700, capex: 485, fcf: 1215, total_debt: 6000, cash_and_st_inv: 900, dividends_paid: 816}
+- fiscal_year: 2019
+  period_end: "2019-12-31"
+  statements: {revenue: 7200, op_income: 1800, net_income: 1440, ocf: 1800, capex: 514, fcf: 1286, total_debt: 6000, cash_and_st_inv: 900, dividends_paid: 864}
+- fiscal_year: 2020
+  period_end: "2020-12-31"
+  statements: {revenue: 7600, op_income: 1900, net_income: 1520, ocf: 1900, capex: 542, fcf: 1358, total_debt: 6000, cash_and_st_inv: 900, dividends_paid: 912}
+- fiscal_year: 2021
+  period_end: "2021-12-31"
+  statements: {revenue: 8000, op_income: 2000, net_income: 1600, ocf: 2000, capex: 571, fcf: 1429, total_debt: 6000, cash_and_st_inv: 900, dividends_paid: 960}
+- fiscal_year: 2022
+  period_end: "2022-12-31"
+  statements: {revenue: 8400, op_income: 2100, net_income: 1680, ocf: 2100, capex: 600, fcf: 1500, total_debt: 6000, cash_and_st_inv: 900, dividends_paid: 1008}
+- fiscal_year: 2023
+  period_end: "2023-12-31"
+  statements: {revenue: 8800, op_income: 2200, net_income: 1760, ocf: 2200, capex: 628, fcf: 1572, total_debt: 6000, cash_and_st_inv: 900, dividends_paid: 1056}
+- fiscal_year: 2024
+  period_end: "2024-12-31"
+  statements: {revenue: 9200, op_income: 2300, net_income: 1840, ocf: 2300, capex: 657, fcf: 1643, total_debt: 6000, cash_and_st_inv: 900, dividends_paid: 1104}
+- fiscal_year: 2025
+  period_end: "2025-12-31"
+  statements: {revenue: 9600, op_income: 2400, net_income: 1920, ocf: 2400, capex: 685, fcf: 1715, total_debt: 6000, cash_and_st_inv: 900, dividends_paid: 1152}
+dividend_history:
+  currency: XTS
+  payments_per_year: 4
+  ttm_per_share: 2
+  yield: 4
+  payment_years: 12
+  no_cut_years: 11
+  increase_streak_years: 11
+  cagr_1y: 6
+  cagr_3y: 6
+  cagr_5y: 6
+  cagr_10y: 6
+  ledger_span: 2014-2026
+  last_ex_date: "2026-09-14"
+  by_fy:
+  - {fiscal_year: 2014, total: 1.0, count: 4, fully_paid: true}
+  - {fiscal_year: 2015, total: 1.06, count: 4, fully_paid: true}
+  - {fiscal_year: 2016, total: 1.1236, count: 4, fully_paid: true}
+  - {fiscal_year: 2017, total: 1.191, count: 4, fully_paid: true}
+  - {fiscal_year: 2018, total: 1.2625, count: 4, fully_paid: true}
+  - {fiscal_year: 2019, total: 1.3382, count: 4, fully_paid: true}
+  - {fiscal_year: 2020, total: 1.4185, count: 4, fully_paid: true}
+  - {fiscal_year: 2021, total: 1.5036, count: 4, fully_paid: true}
+  - {fiscal_year: 2022, total: 1.5938, count: 4, fully_paid: true}
+  - {fiscal_year: 2023, total: 1.6895, count: 4, fully_paid: true}
+  - {fiscal_year: 2024, total: 1.7908, count: 4, fully_paid: true}
+  - {fiscal_year: 2025, total: 1.8983, count: 4, fully_paid: true}
+  - {fiscal_year: 2026, total: 1.5, count: 3, fully_paid: false}
+  payments:
+  - {ex_date: "2024-03-14", dps: 0.5}
+  - {ex_date: "2024-06-14", dps: 0.5}
+  - {ex_date: "2024-09-14", dps: 0.5}
+  - {ex_date: "2024-12-14", dps: 0.5}
+  - {ex_date: "2025-03-14", dps: 0.5}
+  - {ex_date: "2025-06-14", dps: 0.5}
+  - {ex_date: "2025-09-14", dps: 0.5}
+  - {ex_date: "2025-12-14", dps: 0.5}
+  - {ex_date: "2026-03-14", dps: 0.5}
+  - {ex_date: "2026-06-14", dps: 0.5}
+  - {ex_date: "2026-09-14", dps: 0.5}

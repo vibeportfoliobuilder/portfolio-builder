@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/vibeportfoliobuilder/portfolio-builder/internal/dossier"
 )
 
 // factYear is one fiscal year (or the TTM) of statement lines; field names are the YAML's own.
@@ -55,6 +57,10 @@ type factsDoc struct {
 	TTM      *factYear           `yaml:"ttm,omitempty"`
 	Gates    map[string]factGate `yaml:"gates,omitempty"`
 	Columns  map[string]string   `yaml:"columns,omitempty"`
+	// MergedFrom names the source when the statements are not financial_data.yaml's (the merge
+	// order took a connector's or the SEC's), and Disagree the other sources' differing lines.
+	MergedFrom *dossier.Origin `yaml:"merged_from,omitempty"`
+	Disagree   []string        `yaml:"sources_disagree,omitempty"`
 }
 
 const unavailable = "DATA UNAVAILABLE"
@@ -149,6 +155,9 @@ func (e *env) facts(ticker, kind string, n int) factsDoc {
 		return d
 	}
 	d.Kind = kindStock
+	if m, ok := e.mergedFacts(t, n); ok {
+		return m
+	}
 	d.File = filepath.ToSlash(filepath.Join("stocks", t, "financial_data.yaml"))
 	v, err := e.readUnder(d.File)
 	if err != nil {
@@ -360,7 +369,14 @@ func factsMarkdown(d factsDoc) string {
 	b.WriteString(mdTable(head, rows))
 	b.WriteString("\nSource: the row's Source in financial_data.yaml (unless it names derived.yaml), key = the column (revenue, op_income, fcf, " +
 		"diluted_shares, cash_and_st_inv, total_debt); DPS = dividend_history.by_fy[fiscal_year=FY].total (TTM: dividend_history.ttm_per_share); " +
-		"margins computed as op_income or fcf / revenue × 100.\n\nGates:\n")
+		"margins computed as op_income or fcf / revenue × 100.\n")
+	if m := d.MergedFrom; m != nil {
+		fmt.Fprintf(&b, "Merged: the rows are %s (%s, as of %s, %d fiscal years), not financial_data.yaml; the keys are %s's (cash, shares).\n", m.Source, cmpOr(m.By, m.Kind), m.AsOf, m.Years, m.Source)
+	}
+	for _, g := range d.Disagree {
+		b.WriteString("- " + g + "\n")
+	}
+	b.WriteString("\nGates:\n")
 	for _, k := range []string{"gate1_revenue_cagr_3y_pct", "gate1_profitable", "gate1_cash_vs_debt", "gate1_tests", "gate2_rule_of_40"} {
 		g := d.Gates[k]
 		fmt.Fprintf(&b, "- %s:", k)

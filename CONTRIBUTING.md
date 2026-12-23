@@ -62,6 +62,10 @@ runs only while that pack is active, and several connectors can live side by sid
 - `pbcli.RegisterBrokerIDResolver(brokerKey, f)`: the broker's instrument id (a string: a number or
   a UUID) for `pb news`.
 - `livetool.RegisterBrokerFeed(brokerKey, open)`: the broker's news feed for non-US names.
+- `pbcli.RegisterDossierSource(brokerKey, f)`: where the merge reads a name's dossier blocks
+  (`f(dataDir, kind, ticker) (*broker.Blocks, error)`, kind `stock` or `etf`), for a connector that
+  keeps them outside `broker.yaml`; it reads files only (nothing runs on the network inside `pb`).
+  nil blocks, or no source registered, is the blocks in the name's `broker.yaml`.
 - `pbcli.RegisterReportExtension(f)` with `report.RegisterPage(page)`: data under the report's
   `extra`, and an extra report page (CSS, navigation button, view, script).
 - `pbcli.RegisterReviewExtension(f)`: rows of its own in `pb run review` (an account's received
@@ -94,6 +98,35 @@ working. A count or figure where 0 is real is written whenever its block is pres
   top-level `late` block (`period_end`, `due`, `form`, `nt_filed`, `nt_accession`, `due_basis`) when
   the next 10-Q or 10-K is past its deadline. `pb fetch-url` on a filing's `index_url` records the
   filing's own documents in `sources.yaml`, so an exhibit can be opened next.
+- `broker.yaml` dossier blocks (`internal/broker/blocks.go`), each with `source` (the connector),
+  `provider` (its vendor, when stated), `as_of` and `from`/`to`: `price_history` (`interval: month`,
+  `adjusted: split|total|unknown`, `line: {exchange, mic, currency}`, `closes: [{date, close}]`),
+  `dividend_payments` (`payments: [{ex_date, pay_date, per_share, currency, frequency, estimated}]`,
+  the full history, never trimmed), `statements` (`units: millions|thousands|ones`, unset unknown,
+  `annual[]`/`interim[]` rows of `period_end`, `fiscal_year`, `fiscal_quarter`, `currency`, `revenue`,
+  `ebit`, `op_income`, `net_income`, `ocf`, `capex`, `fcf`, `total_debt`, `net_debt`, `cash`,
+  `dividends_paid`, `shares`, `dps`), `ratios` (`ttm`, `average_5y`, `trend`, `industry_avg`),
+  `estimates` (`rows: [{metric, period, estimate, high, low, n, actual, surprise_pct}]`) and, for a
+  fund, `fund.holdings_all` (`holdings: [{name, symbol, isin, weight_pct}]`, in percent: convert
+  with `broker.WeightsToPercent`). `broker.Blocks.Check` lists what a rule cannot use: an
+  `adjusted` other than the three is read as `unknown`; a non-monthly series and weights that sum
+  like fractions of one are not used. `financial_data.yaml` stays Eulerpool's alone.
+- The merge (`internal/dossier`): per block, a connector's blocks, then the SEC's
+  `edgar_facts.yaml`, then Eulerpool's `financial_data.yaml`, then a gap. The first source that
+  covers the window the rule needs wins (the strategy's Stable streaks plus one year, five years of
+  growth, ten for the yield-on-cost path; the latest twelve months for the payout and Debt/FCF
+  ratios); with none, the longest, and the field says `needs_look: only K years from <source>`, a
+  data gap, never a pass or a fail. Two sources are never averaged: beyond the tolerance (dividends
+  5% over the last five shared years; ratios 10% and 2 points or 0.2) both values are kept under
+  `sources_disagree`. `data/config.yaml: sources: {price_history|dividend_payments|statements:
+  [connector, sec, eulerpool]}` reorders a block; a source left out is not used for it. `pb derive`
+  writes `derived.yaml: sources: {field: {source, kind, by, provider, as_of, years, from, to,
+  needs_look, sources_disagree}}` (fields `dividend_history`, `fcf_payout_pct`, `ocf_payout_pct`,
+  `debt_to_fcf`) and `--md` a Sources column, only when a name has a source besides
+  `financial_data.yaml` (Eulerpool-only output is unchanged); `pb facts` names `merged_from`;
+  `pb get <T> --merged … --source` reads the merged view; `pb ep returns` computes a name from its
+  connector closes and ledger when they cover ten years. Commands reuse `env.MonthlyCloses` and
+  `env.DividendLedger`.
 - `edgar_facts.yaml` (written by `pb edgar --facts`, `edgar.FactsDoc`): `annual[]` and `quarterly[]`
   rows with the keys of `broker.yaml: statements` rows (no `ebit`: neither taxonomy tags it), in
   millions of the row's `currency` (`dps` per share, `dps_currency` when it is declared in another,
@@ -199,7 +232,8 @@ working. A count or figure where 0 is real is written whenever its block is pres
 ## Code rules
 - Imports point downward: `internal/pbcli` → `internal/rules` → `internal/stock/*`, `internal/pack`, `internal/lp`;
   `internal/report` is rendering only; `internal/source/*` → `internal/{httpx,cache,store,docfmt,core}`.
-  Sources never import each other or the CLI.
+  Sources never import each other or the CLI. `internal/dossier` (the merge) sits between them:
+  `internal/pbcli` → `internal/dossier` → `internal/broker`, `internal/source/*`, `internal/stock/*`.
 - Every output file is written with `docfmt.MarshalYAML` (two-space YAML) through
   `store.WriteFileAtomic`; JSON stored on disk uses a two-space indent; JSON on stdout is compact (a top-level list one element per line, an object one key per line), to keep agent reads small.
 - `data/` holds normalized YAML only, latest version overwritten in place. Raw responses go to the
@@ -216,6 +250,7 @@ main.go                      loads .env, runs internal/pbcli
 internal/pbcli               the cobra tree; one file per command group
 internal/pack                country and broker packs; examples/ (made up), packtest/ (tests)
 internal/broker              the per-instrument schema a connector writes (broker.yaml)
+internal/dossier             the merge: connector blocks, SEC facts, Eulerpool, per block and window
 internal/rules               the strategy in code: groups, safe dividend, cap bands, withholding,
                              the portfolio check, the yield-on-cost path, the switch to income
 internal/lp                  a small dense LP solver (two-phase simplex, Bland's rule) for pb portfolio solve

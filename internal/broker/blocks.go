@@ -70,7 +70,10 @@ type DividendPayment struct {
 
 // Statements is broker.yaml statements: summary statements, annual and interim.
 type Statements struct {
-	Meta    `yaml:",inline" json:",inline"`
+	Meta `yaml:",inline" json:",inline"`
+	// Units is the scale of the amounts: millions, thousands or ones (per-share figures are per
+	// share). Unset is unknown: the merge then uses the block only for ratios, never amounts.
+	Units   string         `yaml:"units,omitempty" json:"units,omitempty"`
 	Annual  []StatementRow `yaml:"annual,omitempty" json:"annual,omitempty"`
 	Interim []StatementRow `yaml:"interim,omitempty" json:"interim,omitempty"`
 }

@@ -1,0 +1,149 @@
+as_of: "RUN-DATE"
+ticker: TSTD
+isin: XX0000000011
+name: Testdiv Corp
+sector: Consumer Staples
+industry: Beverages
+country: XT
+dividend_currency: XTS
+price: 50
+price_currency: XTS
+yield_pct: 4
+dividend_growth_pct:
+  1y: 6
+  3y: 6
+  5y: 6
+  10y: 6
+payout_pct: 60
+fcf_payout_pct: 70
+ocf_payout_pct: 50
+debt_to_fcf: 3.5
+pe: 15
+price_cagr_pct:
+  1y: 4.1
+  5y: 6.2
+  10y: 7.3
+n_a:
+  total_return_pct.1y: not fetched
+  total_return_pct.5y: not fetched
+  total_return_pct.10y: not fetched
+dividend_safety:
+  safety: 58.33
+  band: Borderline
+  earned: 35
+  scoreable: 60
+  basis: EARNINGS_AND_CASH
+  pillars:
+  - name: payout coverage
+    earned: 16
+    available: 30
+    measured:
+    - payout against earnings
+    - payout against free cash flow
+  - name: balance sheet
+    earned: 0
+    available: 0
+    unscored:
+    - net debt against operating earnings
+    - interest cover
+    - debt against equity
+  - name: cash generation
+    earned: 9
+    available: 15
+    measured:
+    - free cash flow against the dividend
+    - free cash flow against revenue
+  - name: dividend record
+    earned: 10
+    available: 15
+    measured:
+    - consecutive years of rises
+    - consecutive years of payments
+  - name: business quality
+    earned: 0
+    available: 0
+    unscored:
+    - return on invested capital
+    - operating margin
+  - name: recession behaviour
+    earned: 0
+    available: 0
+    unscored:
+    - beta
+    - what it did in past corrections
+  caps:
+  - name: a cut in the last ten years
+    ceiling: 40
+    applied: false
+  - name: a payout above everything it is paid out of
+    ceiling: 35
+    applied: false
+  factors:
+    cash_flow_to_debt: 0.2739
+    yield: 4
+    dividend_growth_5y: 6
+    cash_flow_basis: THREE_YEAR_AVERAGE_FREE_CASH_FLOW
+  ten_year_record: true
+streak_years:
+  increase: 11
+  no_cut: 11
+  payment: 12
+streak_at_least:
+  increase: reaches the start of the ledger, FY2014
+  no_cut: reaches the start of the ledger, FY2014
+  payment: reaches the start of the ledger, FY2014
+rules:
+  group: none
+  group_basis: 5y dividend CAGR
+  group_notes:
+  - 'Stable Grower: the increase streak is at least 11 years (the ledger cannot close
+    it): needs a look'
+  - 'Stable Payer: the no-cut streak is at least 11 years (the ledger cannot close
+    it): needs a look'
+  reit: false
+  financial: false
+  cap_band: ""
+  safe_dividend: pass
+  checks:
+  - name: growth_1y
+    status: pass
+    value: 6
+    limit: '>= 0%'
+  - name: growth_3y
+    status: pass
+    value: 6
+    limit: '>= 0%'
+  - name: growth_5y
+    status: pass
+    value: 6
+    limit: '>= 0%'
+  - name: payout
+    status: pass
+    value: 60
+    limit: < 75% of earnings
+  - name: debt_to_fcf
+    status: pass
+    value: 3.5
+    limit: < 4
+  - name: cover
+    status: pass
+    value: 1.43
+    limit: '>= 1.2x'
+total_return_flags:
+- name: R1b
+  status: skipped
+  limit: yield >= 5% needs a 10y price CAGR >= -2%
+  note: yield 4.00% is under 5%
+- name: R3
+  status: needs_look
+  limit: net yield + 5y dividend CAGR >= 7%
+  note: net yield unknown
+data_gaps:
+- 'pb derive: the payment streak of 12 years reaches the start of the ledger, FY2014:
+  read it as at least 12'
+- 'pb derive: the no-cut streak of 11 years reaches the start of the ledger, FY2014:
+  read it as at least 11'
+- 'pb derive: the increase streak of 11 years reaches the start of the ledger, FY2014:
+  read it as at least 11'
+- 'pb derive: no FX rate for XTS in data/macro.yaml, so no USD market cap or cap band
+  (run pb ep macro)'

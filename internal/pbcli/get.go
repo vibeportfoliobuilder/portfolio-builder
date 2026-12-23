@@ -16,8 +16,9 @@ import (
 
 func getCmd(e *env) *cobra.Command {
 	var watch, tickers string
+	var merged, source bool
 	c := &cobra.Command{
-		Use:   "get <file under data/> [field ...] | <T> <file.yaml> [field ...] | --watchlist <file name> [--tickers T,…] [field ...]",
+		Use:   "get <file under data/> [field ...] | <T> <file.yaml> [field ...] | <T> --merged [field ...] | --watchlist <file name> [--tickers T,…] [field ...]",
 		Short: "Read fields from data/ YAML files (dotted paths), one file or every watchlist name",
 		Long: `Prints fields of a YAML file under data/ as JSON (or a Markdown table with --md). A field is a dotted
 path: rules.withholding.rate_pct, dividend_growth_pct.5y, price.monthly_closes. On a list a step is
@@ -37,7 +38,16 @@ Examples:
   pb get KO financial_data.yaml 'years.-4:.statements.fcf' 'years[fiscal_year=2025].statements'
   pb get stocks/KO/derived.yaml yield_pct rules.withholding
   pb get --watchlist derived.yaml --tickers KO,O yield_pct rules.safe_dividend payout_pct --md
-  pb get runs/<date>/check_final.yaml report.rules`,
+  pb get runs/<date>/check_final.yaml report.rules
+  pb get KO --merged dividend_history.streak_years 'statements.annual.-1' --source --md
+
+--merged <T> reads one name's merged view instead of a file: dividend_history (by_year, streaks,
+cagr_pct, payments), price_history (closes), statements (annual, interim, each row's path) and
+trailing_ratios, each from the first source in the merge order (a connector's blocks, the SEC's
+edgar_facts.yaml, Eulerpool's financial_data.yaml; data/config.yaml sources: reorders them), plus a
+connector's ratios, estimates and holdings_all; sources names each block's origin.
+--source adds a Source column (JSON: a "sources" object): the merged block's origin, derived.yaml's
+sources: entry for a merged field (needs_look and sources_disagree included), else the file.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if watch != "" {
 				return e.getWatchlist(watch, tickers, args)
@@ -48,11 +58,16 @@ Examples:
 			if len(args) == 0 {
 				return fmt.Errorf("name a file under data/, or pass --watchlist <file name>")
 			}
-			rel, fields, err := e.getTarget(args)
-			if err != nil {
-				return err
+			var rel string
+			var fields []string
+			var v any
+			var err error
+			if merged {
+				rel, fields = "merged view", args[1:]
+				v, err = e.mergedDoc(args[0])
+			} else if rel, fields, err = e.getTarget(args); err == nil {
+				v, err = e.readUnder(rel)
 			}
-			v, err := e.readUnder(rel)
 			if err != nil {
 				return err
 			}
@@ -63,19 +78,38 @@ Examples:
 			for _, f := range fields {
 				out[f] = dig(v, f)
 			}
+			srcs := map[string]any{}
+			if source {
+				for _, f := range fields {
+					srcs[f] = fieldSource(v, rel, f)
+				}
+			}
 			if e.md {
 				var rows [][]string
-				for _, f := range fields {
-					rows = append(rows, []string{f, cell(out[f])})
+				head := []string{"Field", "Value"}
+				if source {
+					head = append(head, "Source")
 				}
-				_, err := fmt.Fprint(e.out, mdTable([]string{"Field", "Value"}, rows))
+				for _, f := range fields {
+					r := []string{f, cell(out[f])}
+					if source {
+						r = append(r, srcs[f].(string))
+					}
+					rows = append(rows, r)
+				}
+				_, err := fmt.Fprint(e.out, mdTable(head, rows))
 				return err
+			}
+			if source {
+				return e.printJSON(map[string]any{"values": out, "sources": srcs})
 			}
 			return e.printJSON(out)
 		},
 	}
 	c.Flags().StringVar(&watch, "watchlist", "", "read this file name for every watchlist name")
 	c.Flags().StringVar(&tickers, "tickers", "", "with --watchlist: only these names (comma-separated)")
+	c.Flags().BoolVar(&merged, "merged", false, "read <T>'s merged view (connector, SEC, Eulerpool) instead of a file")
+	c.Flags().BoolVar(&source, "source", false, "add a Source column naming where each field came from")
 	return c
 }
 

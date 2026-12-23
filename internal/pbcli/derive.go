@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/broker"
+	"github.com/vibeportfoliobuilder/portfolio-builder/internal/dossier"
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/rules"
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/source/eulerpool"
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/stock/divscore"
@@ -91,6 +92,9 @@ type Derived struct {
 	// and none trips. VetoesUnchecked are the flags the data could not settle.
 	VetoesHit       *[]VetoHit      `yaml:"vetoes_hit,omitempty" json:"vetoes_hit,omitempty"`
 	VetoesUnchecked []VetoUnchecked `yaml:"vetoes_unchecked,omitempty" json:"vetoes_unchecked,omitempty"`
+	// Sources names where each merged field came from (a connector, the SEC or Eulerpool), when a
+	// source besides financial_data.yaml exists for the name.
+	Sources map[string]dossier.Origin `yaml:"sources,omitempty" json:"sources,omitempty"`
 }
 
 // HumanViewSummary is human_view.yaml's headline, with the price against fair value.
@@ -413,6 +417,7 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 		declaredDividendCurrency(&out, ly)
 	}
 	e.creditedCurrency(&out, t, ly)
+	e.mergeDerive(t, &d, &out, &in)
 	out.Rules = rules.Evaluate(in)
 	e.deriveReturns(&out, t.Ticker)
 	e.deriveDrawdown(&out, d, ly, lyOK)
@@ -661,8 +666,16 @@ func (e *env) deriveMD(ds []Derived, errs []string) error {
 			num(d.PayoutPct, 0), num(d.DebtToFCF, 1), num(d.PEGY, 2), moat, pfv, d.DividendCurrency, v.Safe, trFlagsText(d.TotalReturnFlags),
 			coverageText(d.Coverage), vetoText(d)})
 	}
-	s := mdTable([]string{"Ticker", "Name", "Industry", "Withholding", "Cap", "Group", "Yield %", "Net %", "Div g 1/3/5y %",
-		"Payout %", "Debt/FCF", "PEGY", "Moat", "P/FV", "Div ccy", "Safe", "TR flags", "Coverage", "Vetoes"}, rows)
+	head := []string{"Ticker", "Name", "Industry", "Withholding", "Cap", "Group", "Yield %", "Net %", "Div g 1/3/5y %",
+		"Payout %", "Debt/FCF", "PEGY", "Moat", "P/FV", "Div ccy", "Safe", "TR flags", "Coverage", "Vetoes"}
+	// The Sources column only when a name has a source besides financial_data.yaml.
+	if slices.ContainsFunc(ds, func(d Derived) bool { return len(d.Sources) > 0 }) {
+		head = append(head, "Sources")
+		for i, d := range ds {
+			rows[i] = append(rows[i], sourcesCell(d.Sources))
+		}
+	}
+	s := mdTable(head, rows)
 	if len(errs) > 0 {
 		s += "\nErrors:\n- " + strings.Join(errs, "\n- ") + "\n"
 	}

@@ -59,6 +59,10 @@ ISIN, named in "listing"). Computes per name, in percent a year:
 A figure that cannot be computed is absent with a one-word reason under n_a ("no history", "no dividend",
 "accumulating", "no source": Eulerpool has no fund distributions, so a distributing fund's total return
 and dividend growth are "no source"; an accumulating fund's total return is its price return).
+A watchlist name whose connector series covers ten years (broker.yaml price_history, interval month,
+or a registered dossier source) is computed from those closes and its dividend_payments first: no
+Eulerpool request; source names the blocks, listing the line, and a horizon the ledger does not
+reach is "only K years from <source>" under n_a.
 Writes data/stocks/<T>/returns.yaml or data/etfs/<T>/returns.yaml; with --screen, fills each candidate's
 "returns" block in data/runs/<run>/screen.yaml (stocks and funds; duplicate fund ISINs are read once).
 Always refreshes data/benchmark.yaml (the S&P 500 via SPY, 1-2 requests) for pb derive's dividend score.
@@ -242,7 +246,9 @@ type returnsResult struct {
 	Listing string `json:"listing,omitempty"`
 	Error   string `json:"error,omitempty"`
 	// Kept is the returns.yaml a plan limit left as it was.
-	Kept    string `json:"kept,omitempty"`
+	Kept string `json:"kept,omitempty"`
+	// Source is "connector" for a name computed from its connector's closes (no Eulerpool request).
+	Source  string `json:"source,omitempty"`
 	limited bool
 }
 
@@ -296,6 +302,18 @@ func (e *env) namesReturns(ctx context.Context, cl *eulerpool.Client, ts []targe
 		r := returnsResult{Ticker: t.Ticker, Kind: kindStock}
 		var f returns.Figures
 		var err error
+		if cf, ok := e.namesConnectorReturns(t, now); ok {
+			r.Kind, r.Source = cf.kind, "connector"
+			if !cl.Estimate {
+				dir := map[string]string{kindStock: "stocks", kindETF: "etfs"}[cf.kind]
+				if r.File, err = e.writeYAML(cf.f, dir, t.Ticker, "returns.yaml"); err != nil {
+					r.Error = err.Error()
+				}
+			}
+			r.Listing = cf.f.Listing
+			res[i] = r
+			return
+		}
 		if e.isFund(t) {
 			r.Kind = kindETF
 			acc, y := e.fundInfo(t.Ticker, "")
