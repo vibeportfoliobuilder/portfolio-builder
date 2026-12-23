@@ -54,7 +54,7 @@ mix), in one batch each. /portfolio-run has the steps.
 ## pb, the data tool
 ```sh
 ./pb --help                       # every command has --help; JSON on stdout, YAML under data/
-./pb packs [--brief]              ./pb ly screen stocks|funds …   ./pb screen draft|enrich …
+./pb packs [--brief]              ./pb ly screen stocks|funds …   ./pb screen draft|deep|enrich …
 ./pb ep fetch|etf|macro|returns|news …                           ./pb edgar <T> --md ./pb derive … --md
 ./pb watchlist from-picks <file>  ./pb final from-file <file>   ./pb report build
 ./pb portfolio check <allocation.yaml> --md                       ./pb calltext <T…>
@@ -66,6 +66,7 @@ mix), in one batch each. /portfolio-run has the steps.
 ./pb ep quota                     # Eulerpool's quota: the month (headers) and today (counted here), free
 ./pb implied <T…>|--watchlist [--scenarios <inputs.yaml>] --md   # growth the price implies at hurdle_return_pct (not a fair value)
 ./pb run review --last|--run <date> --md   # a past run's names then against now, levels crossed, triggers met
+./pb peers <T> --run <date> --md  # a name and its cited peers (peer_inputs.yaml), no network
 ```
 **Eulerpool's quota.** Every `./pb ep …` command reports `requests` and `quota`. On a `rate_limited`
 result the files listed under `kept` are older data, not missing data: cite them with their `as_of`,

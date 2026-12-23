@@ -31,7 +31,9 @@ country, REIT and fund-domicile rates, a home-market transaction tax, the switch
 macro areas), a **broker pack** (fees per market, FX cost, withholding overrides, whether it
 credits the line's currency, the default markets) and the investor's **strategy**
 (`data/profile/strategy.yaml`, `pack.Strategy`: every limit the rules judge by, the amounts and the
-switch; nothing has a default, an unset key skips its rule, and an unknown key is an error).
+switch; nothing has a default, an unset key skips its rule, and an unknown key is an error; the
+one exception is the run sizes in `internal/pack/runsizes.go`, process sizes whose unset value is
+today's, which `pb packs` prints under `run_sizes`).
 `data/config.yaml` names the active pair;
 `data/packs/<kind>/<name>.yaml` is read first, else a built-in. With no config the made-up
 examples (`internal/pack/examples/`) are active. Code never names a country or a broker: it reads
@@ -55,7 +57,8 @@ runs only while that pack is active, and several connectors can live side by sid
   `Path`, `ReadYAML`, `WriteYAML`, `PrintJSON`, `Today`, `Markdown`, `Out`, `ReadWatchlist`.
 - `pbcli.RegisterScreener(brokerKey, open)`: the screener `pb ly screen` reads for that broker
   (default: the public example).
-- `pbcli.RegisterScreenEnricher(brokerKey, f)`: `pb screen enrich --broker`.
+- `pbcli.RegisterScreenEnricher(brokerKey, f)`: `pb screen enrich --broker`. It may set a fund
+  row's `broker_facts` with `pbcli.FundBrokerFacts(broker.ETF)` from the fund data it saved.
 - `pbcli.RegisterBrokerIDResolver(brokerKey, f)`: the broker's instrument id (a string: a number or
   a UUID) for `pb news`.
 - `livetool.RegisterBrokerFeed(brokerKey, open)`: the broker's news feed for non-US names.
@@ -151,6 +154,20 @@ working. A count or figure where 0 is real is written whenever its block is pres
   them: the "then" of `pb run review`.
 - `edgar.yaml: ffo[].affo_millions` (a year's adjusted FFO in millions of USD, as a filing states it):
   `pb implied` reads a REIT's cash-flow view from it; without it that view is a gap.
+- `data/runs/<date>/screen.yaml`: `stage` (1: the broker's screener figures only; 2: gets Eulerpool
+  data; absent in a one-stage screen, where every row does), set by `pb screen draft` when the
+  strategy sets `screen_deep_stocks` or `screen_deep_funds` and by `pb screen deep`; a stock's
+  `industry_source` (`broker`, `eulerpool`, `eulerpool, carried from <run>`); a fund's
+  `broker_facts` (`yield_pct`, `dividend`, `dividend_currency`, `return_5y_pct`, `return_basis`:
+  `total | price | unknown` from `broker.yaml: fund.return_basis`, `launched`, `line`, `as_of`,
+  `source`). A broker return is never called a total return unless its basis is `total`.
+- `returns.yaml` and screen `returns` blocks: `total_return_basis: price_plus_ttm_yield` marks a
+  distributing fund's total return filled as price CAGR plus the trailing yield, only for the
+  windows its `broker.yaml: dividend_payments` covers; a window before `fund.launched` has the gap
+  `launched <date>`.
+- `data/runs/<date>/peer_inputs.yaml` (read by `pb peers`): `names: [{ticker, peers: [{ticker,
+  isin, source}]}]`, at most 4 peers a name, `source` required. A peer is read from a watchlist
+  dossier or a stage-2 screen row only, never fetched.
 
 ## Code rules
 - Imports point downward: `internal/pbcli` → `internal/rules` → `internal/stock/*`, `internal/pack`, `internal/lp`;
