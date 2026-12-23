@@ -265,6 +265,7 @@ Example:
 	join.Flags().StringVar(&run, "run", "", "run date (default: the newest data/runs/<date>)")
 	join.Flags().BoolVar(&force, "force", false, "rewrite a <base>.md that already exists")
 	c.AddCommand(join, sectionCmd(e), reviewCmd(e))
+	c.AddCommand(compareCmd(e), mergeCmd(e))
 	return c
 }
 
