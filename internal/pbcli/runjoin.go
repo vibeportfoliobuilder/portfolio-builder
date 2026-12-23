@@ -4,10 +4,12 @@ package pbcli
 // joined into the one <base>.md that the next agent and pb report build read.
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -92,10 +94,41 @@ func isTickerHead(head string, tickers map[string]bool) bool {
 func joinParts(names, contents []string, tickers map[string]bool) string {
 	var b, secs strings.Builder
 	title := ""
+	// Each part's pb-levels block goes to the end, as one block; it is cut before anything else
+	// reads the parts, so it never lands inside a merged table or a section.
 	var levels []string
-	for i, c := range contents {
-		c, bl := cutLevels(c) // each part's pb-levels block goes to the end, as one block
+	contents = slices.Clone(contents)
+	for i := range contents {
+		var bl []string
+		contents[i], bl = cutLevels(contents[i])
 		levels = append(levels, bl...)
+	}
+	// The committee's verdict tables become one ranking across the batches (runjoin_batch.go).
+	base := strings.TrimSuffix(partRe.ReplaceAllString(names[0], "$1"), ".md")
+	merged, rests := "", map[int]string{}
+	if base == "verdicts" {
+		var head string
+		var bodies, from []string
+		var idx []int
+		for i, c := range contents {
+			_, sections := splitOrdered(c)
+			for _, s := range sections {
+				if !isTickerHead(s.Head, tickers) && verdictTableHead(s.Head) {
+					head = cmp.Or(head, s.Head)
+					bodies, from, idx = append(bodies, s.Body), append(from, names[i]), append(idx, i)
+					break
+				}
+			}
+		}
+		if len(bodies) > 0 {
+			var rest []string
+			merged, rest = mergeVerdictTables(from, bodies, head)
+			for k, i := range idx {
+				rests[i] = rest[k]
+			}
+		}
+	}
+	for i, c := range contents {
 		intro, sections := splitOrdered(c)
 		var rest []string
 		for _, l := range strings.Split(intro, "\n") {
@@ -112,22 +145,40 @@ func joinParts(names, contents []string, tickers map[string]bool) string {
 		if s := strings.TrimSpace(strings.Join(rest, "\n")); s != "" {
 			b.WriteString(s + "\n\n")
 		}
+		taken := false
 		for _, s := range sections {
 			if isTickerHead(s.Head, tickers) {
 				fmt.Fprintf(&secs, "## %s\n\n%s\n\n", s.Head, s.Body)
+				continue
+			}
+			if rest, ok := rests[i]; ok && !taken && verdictTableHead(s.Head) {
+				// Its table is in the merged ranking above; only its own notes stay here.
+				taken = true
+				if rest != "" {
+					fmt.Fprintf(&b, "#### %s notes (%s)\n\n%s\n\n", s.Head, names[i], rest)
+				}
 				continue
 			}
 			fmt.Fprintf(&b, "#### %s (%s)\n\n%s\n\n", s.Head, names[i], s.Body)
 		}
 	}
 	if title == "" {
-		title = "# " + strings.TrimSuffix(partRe.ReplaceAllString(names[0], "$1"), ".md")
+		title = "# " + base
 	}
-	out := fmt.Sprintf("%s (joined from %d batch files)\n\n%s%s", title, len(contents), b.String(), strings.TrimRight(secs.String(), "\n")+"\n")
+	body := fmt.Sprintf("%s (joined from %d batch files)\n%s%s\n\n%s%s%s", title, len(contents), partsLinePrefix, strings.Join(names, ", "),
+		merged, b.String(), strings.TrimRight(secs.String(), "\n")+"\n")
+	var order []string
+	for t := range tickers {
+		order = append(order, t)
+	}
+	sort.Strings(order)
+	if note := coverageNote(body, order); note != "" {
+		body = note + "\n\n" + body
+	}
 	if len(levels) > 0 {
-		out += "\n" + levelsBlock(levels)
+		body += "\n" + levelsBlock(levels)
 	}
-	return out
+	return body
 }
 
 // runParts finds the batch files of a run matching glob, in the run folder and its parts/, grouped
@@ -220,8 +271,20 @@ func runCmd(e *env) *cobra.Command {
 		Long: `When an agent ran the watchlist in batches it writes <base>_part1.md, _part2.md … (in the run folder
 or its parts/). join writes <base>.md beside them: the first part's title, each part's intro and batch-wide
 sections (as "#### <heading> (<part file>)"), then every "## <TICKER>" section in order, and the parts'
-` + "```yaml pb-levels" + ` blocks as one block at the end. A <base>.md that
-already exists is kept unless --force. pb report build joins the same way on the fly when <base>.md is absent.
+` + "```yaml pb-levels" + ` blocks as one block at the end. The joined file
+names its parts on the line "Parts joined (pb run join): …"; when it covers fewer watchlist names than
+the watchlist holds, its first line says so ("> Partial (pb run join): 13 of 35 watchlist names; …") and
+the output lists it under partial.
+A <base>.md that already exists is kept unless --force, except a joined one that is rebuilt (rebuilt: why)
+when more parts exist than it names. An agent's own whole <base>.md is never replaced without --force.
+verdicts_part<N>.md: the batches' verdict tables ("## Verdict table …") become one table ranked across
+all batches (BUY-WORTHY, WATCHLIST, PASS, by score within each; the Rank column renumbered).
+scenario_inputs_part<N>.yaml: their names: lists are merged, in part order, into scenario_inputs.yaml
+(the first part's other keys; a ticker in two parts keeps the later part's cases, listed under
+duplicates), which pb scenario --file reads; the same kept/rebuilt rule applies (the parts are named
+in its first line, a comment).
+Join only the files of upstream agents, never your own stage's parts while its batches still run.
+pb report build joins the same way on the fly when <base>.md is absent.
 Example:
   pb run join --run <date>`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -233,12 +296,7 @@ Example:
 			if err != nil {
 				return err
 			}
-			type row struct {
-				File  string   `yaml:"file"`
-				Parts []string `yaml:"parts"`
-				Kept  bool     `yaml:"kept,omitempty"`
-			}
-			var rows []row
+			var rows []joinRow
 			groups := runParts(dir, "*.md")
 			var bases []string
 			for k := range groups {
@@ -251,13 +309,29 @@ Example:
 					return err
 				}
 				p := filepath.Join(dir, base)
-				r := row{File: p, Parts: names}
-				if _, err := os.Stat(p); err == nil && !force {
-					r.Kept = true
-				} else if err := store.WriteFileAtomic(p, []byte(joinParts(names, contents, tickers))); err != nil {
+				r := joinRow{File: p, Parts: names}
+				if old, err := os.ReadFile(p); err == nil && !force {
+					if r.Rebuilt = rejoinReason(string(old), names); r.Rebuilt == "" {
+						r.Kept = true
+						rows = append(rows, r)
+						continue
+					}
+				}
+				out := joinParts(names, contents, tickers)
+				if first, _, _ := strings.Cut(out, "\n"); strings.HasPrefix(first, "> Partial") {
+					r.Partial = strings.TrimPrefix(first, "> ")
+				}
+				if err := store.WriteFileAtomic(p, []byte(out)); err != nil {
 					return err
 				}
 				rows = append(rows, r)
+			}
+			sr, err := joinScenarioFile(dir, force)
+			if err != nil {
+				return err
+			}
+			if sr != nil {
+				rows = append(rows, *sr)
 			}
 			return e.printJSON(map[string]any{"run": run, "joined": rows})
 		},
