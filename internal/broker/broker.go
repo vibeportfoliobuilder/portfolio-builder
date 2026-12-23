@@ -22,6 +22,12 @@ type Stock struct {
 	EarningsCall *EarningsCall    `yaml:"earnings_call,omitempty" json:"earnings_call,omitempty"`
 	Events       []CorporateEvent `yaml:"upcoming_events,omitempty" json:"upcoming_events,omitempty"`
 	News         []NewsItem       `yaml:"news,omitempty" json:"news,omitempty"`
+	// The optional dossier blocks (blocks.go).
+	PriceHistory     *PriceHistory     `yaml:"price_history,omitempty" json:"price_history,omitempty"`
+	DividendPayments *DividendPayments `yaml:"dividend_payments,omitempty" json:"dividend_payments,omitempty"`
+	Statements       *Statements       `yaml:"statements,omitempty" json:"statements,omitempty"`
+	Ratios           *Ratios           `yaml:"ratios,omitempty" json:"ratios,omitempty"`
+	Estimates        *Estimates        `yaml:"estimates,omitempty" json:"estimates,omitempty"`
 }
 
 // ETF is data/etfs/<T>/broker.yaml.
@@ -32,6 +38,9 @@ type ETF struct {
 	Fund       *Fund            `yaml:"fund,omitempty" json:"fund,omitempty"`
 	Events     []CorporateEvent `yaml:"upcoming_events,omitempty" json:"upcoming_events,omitempty"`
 	News       []NewsItem       `yaml:"news,omitempty" json:"news,omitempty"`
+	// The optional dossier blocks (blocks.go).
+	PriceHistory     *PriceHistory     `yaml:"price_history,omitempty" json:"price_history,omitempty"`
+	DividendPayments *DividendPayments `yaml:"dividend_payments,omitempty" json:"dividend_payments,omitempty"`
 }
 
 // Instrument is the broker's listing: its id, symbol, venue and trading currency.
@@ -124,15 +133,20 @@ type Fund struct {
 	AUM                float64  `yaml:"aum_millions,omitempty" json:"aum_millions,omitempty"`
 	AUMCurrency        string   `yaml:"aum_currency,omitempty" json:"aum_currency,omitempty"`
 	Return5YPct        float64  `yaml:"return_5y_pct,omitempty" json:"return_5y_pct,omitempty"`
-	RiskScore          int      `yaml:"risk_score,omitempty" json:"risk_score,omitempty"`
-	Launched           string   `yaml:"launched,omitempty" json:"launched,omitempty"`
-	TopHoldings        []Weight `yaml:"top_holdings,omitempty" json:"top_holdings,omitempty"`
-	Countries          []Weight `yaml:"countries,omitempty" json:"countries,omitempty"`
+	// ReturnBasis says whether Return5YPct includes distributions: total, price or unknown
+	// (blocks.go). Unset is unknown: never call it a total return then.
+	ReturnBasis string   `yaml:"return_basis,omitempty" json:"return_basis,omitempty"`
+	RiskScore   int      `yaml:"risk_score,omitempty" json:"risk_score,omitempty"`
+	Launched    string   `yaml:"launched,omitempty" json:"launched,omitempty"`
+	TopHoldings []Weight `yaml:"top_holdings,omitempty" json:"top_holdings,omitempty"`
+	Countries   []Weight `yaml:"countries,omitempty" json:"countries,omitempty"`
 	// Industries are the broker's industry weights (e.g. "Consumer Essentials"), in percent.
 	Industries []Weight `yaml:"industries,omitempty" json:"industries,omitempty"`
 	// KIDURL is the PRIIPs KID, English first; Documents lists every fund document.
 	KIDURL    string     `yaml:"kid_url,omitempty" json:"kid_url,omitempty"`
 	Documents []Document `yaml:"documents,omitempty" json:"documents,omitempty"`
+	// HoldingsAll is every holding the connector lists (blocks.go), beyond TopHoldings.
+	HoldingsAll *Holdings `yaml:"holdings_all,omitempty" json:"holdings_all,omitempty"`
 }
 
 // Document is one fund document.
