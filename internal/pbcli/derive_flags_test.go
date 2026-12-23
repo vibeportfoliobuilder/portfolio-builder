@@ -272,3 +272,15 @@ func TestPayoutDisagrees(t *testing.T) {
 		t.Errorf("two currencies: %q", g)
 	}
 }
+
+// The broker's yield-implied price is not used when its dividend is declared in another currency
+// than the line's (the ratio would mix two currencies); both dates are still shown.
+func TestStalePriceWithoutAMixedCurrencyPrice(t *testing.T) {
+	data := flagsData(t)
+	b := strings.Replace(flagsBroker, "mic: XTST, currency: CAD", "mic: XTST, currency: USD", 1)
+	os.WriteFile(filepath.Join(data, "stocks", "TSTC", "broker.yaml"), []byte(b), 0o644)
+	s := deriveFlags(t, data, "TSTC")["TSTC"].StalePrice
+	if s == nil || s.BrokerPrice != nil || s.ChangePct != nil || s.PriceAsOf != "2030-02-10" || s.BrokerAsOf != "2030-03-05" {
+		t.Errorf("%+v", s)
+	}
+}

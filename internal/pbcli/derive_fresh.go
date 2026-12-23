@@ -69,8 +69,9 @@ func (e *env) humanViewSummary(out *Derived, d eulerpool.Dossier, hv HumanView, 
 		out.DataGaps = append(out.DataGaps, gap)
 	}
 	m.FairValue, m.Currency, m.FairValueCurrency, m.FairValueAsOf, m.FairValueSource = cur.FairValue, cur.Currency, normCcy(cur.Currency), cur.AsOf, cur.Source
-	if m.FairValueCurrency == "" {
+	if m.FairValueCurrency == "" && d.PriceCurrency != "" {
 		m.FairValueCurrency = normCcy(d.PriceCurrency)
+		out.DataGaps = append(out.DataGaps, "pb derive: human_view.yaml states no fair_value_currency: read as the price's "+m.FairValueCurrency+" (financial_data.yaml price_currency)")
 	}
 	if cur.AsOf == "" {
 		out.DataGaps = append(out.DataGaps, "pb derive: human_view.yaml states no fair_value_as_of or report_date: the fair value's age is DATA UNAVAILABLE")
@@ -232,7 +233,10 @@ func deriveFreshness(out *Derived, d eulerpool.Dossier, ly broker.Stock, lyOK bo
 		}
 	}
 	if s.BrokerPrice == nil {
-		if co := ly.Company; co != nil && co.TTMDividend != nil && co.DividendYieldPct != nil && *co.DividendYieldPct > 0 && *co.TTMDividend > 0 {
+		// Only when the dividend is declared in the line's currency, or the ratio mixes two currencies.
+		decl, _ := brokerDeclaredCurrency(ly)
+		if co := ly.Company; co != nil && co.TTMDividend != nil && co.DividendYieldPct != nil && *co.DividendYieldPct > 0 && *co.TTMDividend > 0 &&
+			(decl == "" || decl == normCcy(ly.Instrument.Currency)) {
 			s.BrokerPrice = rounded(*co.TTMDividend / *co.DividendYieldPct * 100, 2)
 			s.BrokerSource = "broker.yaml: company.ttm_dividend / dividend_yield_pct (as_of " + day10s(ly.AsOf) + ")"
 		}
