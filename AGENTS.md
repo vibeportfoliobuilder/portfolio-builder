@@ -42,7 +42,8 @@ mix), in one batch each. /portfolio-run has the steps.
   `.opencode/agents/`, same names, in the background. On an assistant without subagents, run each
   file as its own prompt, in order.
 - Skills (`.agents/skills/`): /portfolio-run, /screen-analyst, /portfolio-builder, /profile,
-  /country-research, /broker-connector, /dossier-audit, /pb-repair (when a `./pb` command breaks).
+  /country-research, /broker-connector, /dossier-audit, /pb-repair (when a `./pb` command breaks),
+  /backtest-check (whether a signal or rule worked on history).
 - **When to ask between subagents comes from the settings:** `data/config.yaml: run:` (`./pb packs`
   prints it). `run.ask_before`: `subagent` (or unset) runs one subagent at a time and asks the
   investor before each, every batch included; `agent` asks once per agent stage, covering all its
