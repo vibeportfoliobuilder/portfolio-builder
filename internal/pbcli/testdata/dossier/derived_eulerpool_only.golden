@@ -8,6 +8,7 @@ country: XT
 dividend_currency: XTS
 price: 50
 price_currency: XTS
+price_as_of: "2026-11-28"
 yield_pct: 4
 dividend_growth_pct:
   1y: 6
@@ -24,6 +25,7 @@ price_cagr_pct:
   5y: 6.2
   10y: 7.3
 n_a:
+  max_drawdown_pct: no history
   total_return_pct.1y: not fetched
   total_return_pct.5y: not fetched
   total_return_pct.10y: not fetched
@@ -147,3 +149,9 @@ data_gaps:
   read it as at least 11'
 - 'pb derive: no FX rate for XTS in data/macro.yaml, so no USD market cap or cap band
   (run pb ep macro)'
+coverage:
+  grade: C
+  reasons:
+  - no human_view.yaml
+  - 'derived.yaml data_gaps: 3 touch the statements or dividends (first: pb derive:
+    the payment streak of 12 years reaches the start of the ledger, FY2014: read it…)'

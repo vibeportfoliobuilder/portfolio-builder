@@ -73,16 +73,6 @@ func tstdLedger(first int, scale float64) string {
 	return b.String()
 }
 
-func writeFile(t *testing.T, p, s string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func deriveTSTD(t *testing.T, data string) (Derived, string) {
 	t.Helper()
 	md := run(t, data, "derive", "TSTD", "--md")
