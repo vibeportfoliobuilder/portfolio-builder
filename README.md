@@ -17,10 +17,14 @@ You do not need to be a programmer. You need a computer, an AI coding assistant 
 ## What you get
 
 A run has three moments where you decide:
-1. **Screen.** About 100 stocks and 20–30 funds. You tick 25 to 35 stocks and the funds you like.
+1. **Screen.** About 100 stocks and 30 funds. You tick 25 to 35 stocks and the funds you like.
 2. **Watchlist.** Six AI analysts (moat, CEO, scenarios, news, committee, fit) judge every name you
    picked. You choose 10 to 15 names the portfolio may use.
 3. **Portfolio.** Three mixes (balanced, income, growth) with a stress test. You choose one and edit it.
+
+These sizes are the defaults; your strategy can set others (`screen_stocks`, `watchlist_stocks`,
+`final_names` and the like). The Screen and Watchlist pages can also show each name's yield on cost
+after 5 and 10 years.
 
 Three rules hold everywhere: figures come from code, never from the AI's memory (a missing figure is
 written as `DATA UNAVAILABLE`); a company's moat and fair value come from human analysts, never from
@@ -49,9 +53,9 @@ xattr -dr com.apple.quarantine ~/Documents/VibePortfolio
 
 **3. Get two free keys.**
 - **Eulerpool** (financial data): sign up at eulerpool.com and copy your API key. The free plan has a
-  monthly request quota (1,000 in December 2026). The assistant checks it before fetching, splits a
-  big first run across the monthly reset when it has to, and never loses data you already have when
-  the quota runs out.
+  monthly request quota (1,000 in December 2026) and a daily limit of 100 requests. The assistant
+  checks both before fetching, splits a big first run across days or the monthly reset when it has
+  to, and never loses data you already have when the quota runs out.
 - **Tavily** (web search): sign up at tavily.com and copy your API key.
 - **Your contact for the SEC** (optional, not a key): the SEC, which publishes US company filings,
   asks every program that downloads them for a contact. Put your name and email after
@@ -73,6 +77,11 @@ git config core.hooksPath scripts/git-hooks
 ```
 Without Python the check is skipped, and nothing else stops working.
 
+**Optional: reading earnings-call slides.** When a broker connector saves a company's slide deck,
+the tool reads its text with `pdftotext` (from poppler). For a deck made only of images it also needs
+`pdftoppm` (poppler) and `tesseract`, which read the pages by OCR; on a Mac, `brew install poppler
+tesseract`. Without them the analyst reads the slides itself or notes the gap.
+
 **4. Start the assistant in the folder.** In Terminal (Mac/Linux) or PowerShell (Windows):
 ```sh
 cd ~/Documents/VibePortfolio
@@ -85,10 +94,8 @@ With OpenCode, type `opencode` instead. Inside it, `/connect` adds **Claude Agen
 Claude plan through Claude Code's login. The folder is set up for it: the conversation runs on
 Sonnet, and each analyst on the model it has in Claude Code (Opus at high effort for the scenarios,
 the chair and the strategist; Sonnet at medium for the others). With another provider, such as an
-Anthropic API key, connect that instead and replace the model names: `"model"` in `opencode.jsonc`
-and the `model:` line in each file in `.opencode/agents/`, using a name `/models` lists. The part
-after `#` is the effort (for Claude Agent `low`, `medium`, `high`, `xhigh` or `max`); leave it out
-for the provider's default. OpenCode runs the analysts as subagents in the background; the
+Anthropic API key, connect that instead, set the models in `data/config.yaml: models:` and run
+`./pb models apply` (see "Choosing the models" below). OpenCode runs the analysts as subagents in the background; the
 assistant waits for each one's report. Its `/undo` does not restore files that git ignores, and the
 `data` folder is one of them, so the backup below matters more there.
 
@@ -160,6 +167,7 @@ leaves your computer unless you send it somewhere. Keep a backup of that folder.
 
 - `AGENTS.md`: the instructions every assistant reads (Claude Code through `CLAUDE.md`).
 - `.agents/skills/`: the step-by-step skills; `.claude/agents/`: the analysts.
+- `scripts/bench/`: the scripts /model-bench uses to test a model offline before you switch to it.
 - Building from source, the code, and adding a country or broker: `CONTRIBUTING.md`.
 
 ## Claude Code's code mode: tested, not recommended today

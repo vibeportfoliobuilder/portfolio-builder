@@ -302,7 +302,8 @@ scripts/bench                /model-bench: sandbox, pb wrapper, step runner, sco
   in a shared skill without saying what to do where it is absent.
 - Analyst subagents are `.claude/agents/*.md`. Codex reads them through `.codex/agents/*.toml`: one
   pointer file per agent (`name` with underscores, `description` copied from the agent's frontmatter,
-  `developer_instructions` naming the `.md` file), with no model or effort so the session's apply.
+  `developer_instructions` naming the `.md` file), with no model or effort so the session's apply
+  (unless `pb models apply` set an OpenAI model).
   OpenCode reads them through `.opencode/agents/*.md`: the same `description`, `mode: subagent`, the
   Claude agent's model through Claude Agent with an effort (`claude-agent/opus#high`,
   `claude-agent/sonnet#medium`), `permissions` that leave only the Claude agent's tools (read,

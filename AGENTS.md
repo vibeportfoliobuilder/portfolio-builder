@@ -43,11 +43,12 @@ mix), in one batch each. /portfolio-run has the steps.
   file as its own prompt, in order.
 - Skills (`.agents/skills/`): /portfolio-run, /screen-analyst, /portfolio-builder, /profile,
   /country-research, /broker-connector, /dossier-audit, /pb-repair (when a `./pb` command breaks),
-  /backtest-check (whether a signal or rule worked on history).
+  /backtest-check (whether a signal or rule worked on history), /model-bench (test a model before it
+  goes into `models:`).
 - **When to ask between subagents comes from the settings:** `data/config.yaml: run:` (`./pb packs`
   prints it). `run.ask_before`: `subagent` (or unset) runs one subagent at a time and asks the
   investor before each, every batch included; `agent` asks once per agent stage, covering all its
-  batches, which then run up to `run.parallel_batches` at once; `none` asks nothing between stages
+  batches, which then run up to `run.parallel_batches` at once (a number, or `max`); `none` asks nothing between stages
   (the three gates still ask). The asks exist because every subagent costs money and data quota, and
   the investor may want to read each file before the next.
 
@@ -70,14 +71,17 @@ mix), in one batch each. /portfolio-run has the steps.
 ./pb peers <T> --run <date> --md  # a name and its cited peers (peer_inputs.yaml), no network
 ./pb edgar <T> --facts|--insiders   ./pb ep fetch --watchlist --gaps-only [--estimate]
 ./pb get <T> --merged <field…> --source --md   # connector, SEC and Eulerpool merged, each field's source
+./pb models [--md]                ./pb models apply [--dry-run]   # data/config.yaml models: -> the agent files
+./pb run merge <file>.md --run <date>   ./pb run compare --run <date> --md   # double research: join, then disagreements
 ```
 **Connector and SEC data first.** `derived.yaml: sources:` names each merged field's source;
 `needs_look: only K years from <source>` is a data gap, never a fail, and `sources_disagree` keeps
 both values (cite both). `./pb ep fetch --gaps-only` asks Eulerpool only for what the merge lacks.
-**Eulerpool's quota.** Every `./pb ep …` command reports `requests` and `quota`. On a `rate_limited`
-result the files listed under `kept` are older data, not missing data: cite them with their `as_of`,
-never as `DATA UNAVAILABLE`. Never retry a quota 429 in a loop; /portfolio-run says how to split a
-run across the monthly reset.
+**Eulerpool's quota.** Every `./pb ep …` command reports `requests`, `quota` (the month) and `today`
+(this machine's requests against the daily limit). On a `rate_limited` result the files listed under
+`kept` are older data, not missing data: cite them with their `as_of`, never as `DATA UNAVAILABLE`.
+Never retry a quota 429 in a loop; /portfolio-run says how to split a run across the daily or the
+monthly reset.
 `./pb edgar <T>` (SEC filers, US and 20-F/40-F, no credential): the latest 10-K, the last three 10-Qs, the latest DEF 14A,
 the last five 8-Ks **plus any red-flag 8-K and any late-filing notice of the last 12 months**; `--md`
 prints a Red flags section first when there is one. `--watchlist` reads `data/watchlist.yaml`.
