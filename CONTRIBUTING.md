@@ -203,7 +203,9 @@ working. A count or figure where 0 is real is written whenever its block is pres
   price, TTM dividend, yield, safe dividend, fair value and moat with their dates, as the run saw
   them: the "then" of `pb run review`.
 - `edgar.yaml: ffo[].affo_millions` (a year's adjusted FFO in millions of USD, as a filing states it):
-  `pb implied` reads a REIT's cash-flow view from it; without it that view is a gap.
+  `pb implied` reads a REIT's cash-flow view from it; without it that view is a gap. `pb edgar --ffo`
+  fills it for the newest three years from the 10-K's reconciliation line (`edgar.ReadAFFO`, scaled
+  against the tagged FFO) when the 10-K states one.
 - `data/runs/<date>/screen.yaml`: `stage` (1: the broker's screener figures only; 2: gets Eulerpool
   data; absent in a one-stage screen, where every row does), set by `pb screen draft` when the
   strategy sets `screen_deep_stocks` or `screen_deep_funds` and by `pb screen deep`; a stock's

@@ -159,3 +159,64 @@ func TestEdgarListsA40FFilerWithAn8K(t *testing.T) {
 		t.Errorf("notes %v", doc.Notes)
 	}
 }
+
+// A made-up REIT: FFO from its tags, AFFO read from the 10-K that states it, and the year whose
+// 10-K has no AFFO line left without it.
+func TestEdgarFFOReadsAFFOFromThe10K(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	annual := func(y int, v float64) string {
+		return fmt.Sprintf(`{"start": "%d-01-01", "end": "%d-12-31", "val": %.0f, "fy": %d, "fp": "FY", "form": "10-K", "filed": "%d-02-10"}`, y, y, v, y, y+1)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/files/company_tickers.json":
+			fmt.Fprint(w, `{"0": {"cik_str": 9999905, "ticker": "TSTR", "title": "Testreit Trust"}}`)
+		case "/submissions/CIK0009999905.json":
+			b, _ := json.Marshal(map[string]any{"name": "Testreit Trust", "fiscalYearEnd": "1231",
+				"filings": map[string]any{"recent": map[string]any{
+					"accessionNumber": []string{"0009999990-28-000001", "0009999990-27-000001"},
+					"filingDate":      []string{"2028-02-10", "2027-02-10"}, "reportDate": []string{"2027-12-31", "2026-12-31"},
+					"form": []string{"10-K", "10-K"}, "items": []string{"", ""},
+					"primaryDocument": []string{"tstr-2027.htm", "tstr-2026.htm"}, "primaryDocDescription": []string{"10-K", "10-K"}}}})
+			w.Write(b)
+		case "/api/xbrl/companyfacts/CIK0009999905.json":
+			fmt.Fprintf(w, `{"cik": 9999905, "entityName": "Testreit Trust", "facts": {"us-gaap": {
+  "NetIncomeLoss": {"units": {"USD": [%s, %s]}},
+  "DepreciationDepletionAndAmortization": {"units": {"USD": [%s, %s]}}}}}`,
+				annual(2027, 1e9), annual(2026, 9e8), annual(2027, 2e8), annual(2026, 2e8))
+		case "/Archives/edgar/data/9999905/000999999028000001/tstr-2027.htm":
+			fmt.Fprint(w, `<html><body><p>Non-GAAP measures (in millions)</p><table>
+<tr><td>Funds from operations</td><td>$</td><td>1,200</td></tr>
+<tr><td>AFFO per diluted share</td><td>$</td><td>4.10</td></tr>
+<tr><td>Adjusted funds from operations</td><td>$</td><td>1,150</td></tr></table></body></html>`)
+		case "/Archives/edgar/data/9999905/000999999027000001/tstr-2026.htm":
+			fmt.Fprint(w, `<html><body><p>Results of operations</p></body></html>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	oldWWW, oldData := edgar.WWWBase, edgar.DataBase
+	edgar.WWWBase, edgar.DataBase = srv.URL, srv.URL
+	defer func() { edgar.WWWBase, edgar.DataBase = oldWWW, oldData }()
+
+	data := t.TempDir()
+	run(t, data, "edgar", "TSTR", "--ffo")
+	var doc EdgarDoc
+	readYAMLFile(t, filepath.Join(data, "stocks", "TSTR", "edgar.yaml"), &doc)
+	if len(doc.FFO) != 2 || doc.FFO[0].PeriodEnd != "2027-12-31" || doc.FFO[0].FFOm != 1200 {
+		t.Fatalf("ffo %+v", doc.FFO)
+	}
+	if a := doc.FFO[0].AFFOm; a == nil || *a != 1150 {
+		t.Errorf("2027 AFFO %v", a)
+	}
+	if doc.FFO[1].AFFOm != nil {
+		t.Errorf("2026 has no AFFO line, got %v", *doc.FFO[1].AFFOm)
+	}
+	notes := strings.Join(doc.Notes, "\n")
+	if !strings.Contains(notes, `"Adjusted funds from operations" line`) || !strings.Contains(notes, "no AFFO stated in the 10-K for 2026-12-31") {
+		t.Errorf("notes:\n%s", notes)
+	}
+}

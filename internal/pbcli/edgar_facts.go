@@ -120,6 +120,7 @@ func (e *env) edgarOne(ctx context.Context, cl *edgar.Client, t target, w edgarW
 				r.doc.FFO = append(r.doc.FFO, EdgarFFO{PeriodEnd: y.PeriodEnd, FFOm: round2v(y.FFO / 1e6)})
 			}
 			slices.SortFunc(r.doc.FFO, func(a, b EdgarFFO) int { return strings.Compare(b.PeriodEnd, a.PeriodEnd) })
+			r.doc.Notes = append(r.doc.Notes, readAFFO(ctx, cl, sub, r.doc.FFO, years)...)
 		}
 	}
 	p, err := e.writeYAML(r.doc, "stocks", t.Ticker, "edgar.yaml")
@@ -290,4 +291,42 @@ func insidersMarkdown(ticker string, d InsidersDoc) string {
 		b.WriteString("\nNote: " + n + "\n")
 	}
 	return b.String()
+}
+
+// affoYears is how many of the newest FFO years pb edgar looks for AFFO in (pb implied reads three).
+const affoYears = 3
+
+// readAFFO fills affo_millions for the newest FFO years whose 10-K states adjusted FFO, read from
+// the 10-K's own reconciliation line and scaled against the tagged FFO (edgar.ReadAFFO). AFFO is
+// tagged nowhere: a year whose 10-K has no such line stays without it, and the note says so.
+func readAFFO(ctx context.Context, cl *edgar.Client, sub edgar.Submissions, ffo []EdgarFFO, years map[string]edgar.FFOYear) []string {
+	var notes, none []string
+	for i := range ffo[:min(len(ffo), affoYears)] {
+		f := &ffo[i]
+		end, ok := parseDate(f.PeriodEnd)
+		if !ok {
+			continue
+		}
+		k, ok := sub.FiledFor(end)
+		if !ok || !strings.HasPrefix(strings.ToUpper(k.Form), edgar.Form10K) || k.DocURL == "" {
+			none = append(none, f.PeriodEnd+" (no 10-K listed for the year)")
+			continue
+		}
+		b, err := cl.CachedDocument(ctx, k.DocURL)
+		if err != nil {
+			none = append(none, f.PeriodEnd+" (the 10-K is unreadable: "+err.Error()+")")
+			continue
+		}
+		v, heading, found := edgar.ReadAFFO(edgar.Text(b), years[f.PeriodEnd].FFO)
+		if !found {
+			none = append(none, f.PeriodEnd)
+			continue
+		}
+		f.AFFOm = rounded(v/1e6, 2)
+		notes = append(notes, fmt.Sprintf("edgar: AFFO for %s read from the 10-K's %q line (%s), scaled against the tagged FFO; a non-GAAP figure as the filer states it", f.PeriodEnd, heading, k.DocURL))
+	}
+	if len(none) > 0 {
+		notes = append(notes, "edgar: no AFFO stated in the 10-K for "+strings.Join(none, ", ")+": affo_millions is left out (a gap, not a zero)")
+	}
+	return notes
 }

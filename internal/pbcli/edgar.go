@@ -289,7 +289,11 @@ func edgarMarkdown(ticker string, doc EdgarDoc) string {
 		b.WriteString("\nFFO (millions of USD, XBRL): ")
 		var ys []string
 		for _, y := range doc.FFO {
-			ys = append(ys, fmt.Sprintf("%s %.2f", y.PeriodEnd, y.FFOm))
+			s := fmt.Sprintf("%s %.2f", y.PeriodEnd, y.FFOm)
+			if y.AFFOm != nil {
+				s += fmt.Sprintf(" (AFFO %.2f, from the 10-K)", *y.AFFOm)
+			}
+			ys = append(ys, s)
 		}
 		b.WriteString(strings.Join(ys, "; ") + "\n")
 	}
@@ -343,7 +347,9 @@ after), each sale marked plan_10b5_1 when the form says it was made under a Rule
 request per Form 4 (at most 100 a name, newest first); a filed form is cached and never asked again.
 
 --ffo (default on for REITs in financial_data.yaml) assembles annual FFO from the company's XBRL
-facts; pb derive then judges a REIT's payout on FFO.
+facts; pb derive then judges a REIT's payout on FFO. For the newest three years it also reads AFFO
+(affo_millions) from the 10-K's own reconciliation line when the 10-K states one, scaled against the
+tagged FFO; a 10-K without that line leaves the year without AFFO, and a note says so.
 
 No credential. The SEC's fair-access rules: a declared User-Agent with a contact (SEC_USER_AGENT
 overrides the default; never a browser's), at most 10 requests a second.
