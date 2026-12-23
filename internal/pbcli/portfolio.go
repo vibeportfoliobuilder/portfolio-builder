@@ -68,8 +68,8 @@ is a strategy key; a key you have not set skips its rule and says so:
     payment months, split by each payment's share of its trailing-12-month dividends per share. A
     line's calendar is the first of: financial_data.yaml dividend_history.payments with a pay_date in
     the last 12 months (no pay_date: the ex-date month, flagged month_from_ex_date); broker.yaml
-    upcoming_events rows with a payment_date in the next 12 months; broker.yaml dividend_payments
-    in the last 12 months. A payment over 2x the line's median is flagged possible_special and kept.
+    dividend_payments in the last 12 months; broker.yaml upcoming_events rows with a payment_date
+    in the next 12 months. A payment over 2x the line's median is flagged possible_special and kept.
     Reports 12 months, min_month, max_month, unplaced_pct with the lines named, and the months below
     target_monthly when it is set.
 The starting yield (gross and net) is reported as a figure and judged by nothing.

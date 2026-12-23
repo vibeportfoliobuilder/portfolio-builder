@@ -29,9 +29,9 @@ type DatedPayment struct {
 }
 
 // CalendarSources are a line's dividend calendars, in the order they are tried: the vendor's
-// ledger (financial_data.yaml dividend_history.payments), the broker's declared payments
-// (broker.yaml upcoming_events rows with a payment_date) and a connector's ledger (broker.yaml
-// dividend_payments). Each Source names the file and field.
+// ledger (financial_data.yaml dividend_history.payments), a connector's ledger (broker.yaml
+// dividend_payments) and the broker's declared payments (broker.yaml upcoming_events rows with a
+// payment_date). Each Source names the file and field.
 type CalendarSources struct {
 	Ledger          []DatedPayment
 	LedgerSource    string
@@ -90,24 +90,21 @@ func LineCalendar(ticker string, s CalendarSources, today time.Time) Calendar {
 		}
 		return out
 	}
+	// The vendor's ledger first, then the connector's fuller ledger, then the broker's declared
+	// rows: a single declared payment must not hide a twelve-month ledger.
+	var declared []CalendarPayment
+	for _, p := range s.Declared {
+		if d := day(p.PayDate); d != "" && d >= now && d < hi {
+			declared = append(declared, placed(d, p.PerShare, nil))
+		}
+	}
 	if ps := trailing(s.Ledger, true); len(ps) > 0 {
 		c.Source, c.Payments = s.LedgerSource, ps
-	} else {
-		var declared []CalendarPayment
-		for _, p := range s.Declared {
-			if d := day(p.PayDate); d != "" && d >= now && d < hi {
-				declared = append(declared, placed(d, p.PerShare, nil))
-			}
-		}
-		switch {
-		case len(declared) > 0:
-			c.Source, c.Payments = s.DeclaredSource, declared
-			c.Notes = append(c.Notes, fmt.Sprintf("declared payments only (%d in the next 12 months): the calendar may be partial", len(declared)))
-		default:
-			if ps := trailing(s.Connector, false); len(ps) > 0 {
-				c.Source, c.Payments = s.ConnectorSource, ps
-			}
-		}
+	} else if ps := trailing(s.Connector, false); len(ps) > 0 {
+		c.Source, c.Payments = s.ConnectorSource, ps
+	} else if len(declared) > 0 {
+		c.Source, c.Payments = s.DeclaredSource, declared
+		c.Notes = append(c.Notes, fmt.Sprintf("declared payments only (%d in the next 12 months): the calendar may be partial", len(declared)))
 	}
 	sort.SliceStable(c.Payments, func(i, j int) bool { return c.Payments[i].Date < c.Payments[j].Date })
 	// A payment far over the line's usual one is flagged, never dropped.

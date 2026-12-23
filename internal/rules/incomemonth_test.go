@@ -116,8 +116,13 @@ func TestTheDividendPaymentsPath(t *testing.T) {
 	if feb, aug := r.IncomeByMonth.Months[1], r.IncomeByMonth.Months[7]; *feb.NetIncome != 480 || *aug.NetIncome != 720 {
 		t.Errorf("split by DPS: Feb %v Aug %v", *feb.NetIncome, *aug.NetIncome)
 	}
-	// Declared payments come before the connector's ledger.
+	// The connector's ledger comes before a single declared payment, which alone would place
+	// one month; without the ledger the declared row is used, with a note.
 	s.Declared = []DatedPayment{{ExDate: "2031-01-10", PayDate: "2031-01-25", PerShare: p(0.25)}}
+	if c := LineCalendar("TSTF", s, calToday); !slices.Equal(months(c), []int{2, 8}) {
+		t.Errorf("ledger hidden by a declared row: %+v", c)
+	}
+	s.Connector = nil
 	if c := LineCalendar("TSTF", s, calToday); len(c.Payments) != 1 || c.Payments[0].Month != 1 || len(c.Notes) == 0 {
 		t.Errorf("declared %+v", c)
 	}
