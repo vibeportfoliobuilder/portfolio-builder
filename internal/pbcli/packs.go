@@ -32,6 +32,15 @@ not listed under strategy_unset.
 eulerpool is the Eulerpool settings in force, each with where it came from (env, data/config.yaml or
 pb's default; a pb ep flag still beats both for one run): reserve, daily_limit (absent: no local daily
 cap), and the cache lifetimes quote_hours, fundament_days and max_age_days (the prune age).
+run is data/config.yaml's run: block with what each value (unset
+included) means for /portfolio-run:
+  batch_size        names per agent call (unset: one call for the whole watchlist, batches only
+                    above about 25 names)
+  parallel_batches  how many batches of one stage run at once: unset or 1 one after another, a
+                    number N, or max (every batch of the stage at once)
+  ask_before        subagent (unset): one subagent at a time, ask before each; agent: one ask per
+                    agent stage covering its batches; none: no asks between stages (the three
+                    gates still ask)
 --brief prints only what the analysts judge by: the active names and home currency, the withholding
 tables, the transaction taxes, a fee summary and the strategy (no sources, no market_by_country, no
 built-in pack lists).
@@ -41,6 +50,10 @@ Example data/config.yaml:
   country: exampleland
   broker: examplebroker
   language: en
+  run:
+    batch_size: 10
+    parallel_batches: 2
+    ask_before: agent
   eulerpool:                 # optional; every key may be left out
     reserve: 0               # stop at N requests left this month (unset: 50; 0 spends to the last; -1 off)
     daily_limit: 100         # refuse once this machine asked N today, UTC (unset: no cap)
@@ -50,10 +63,17 @@ Env PB_EP_RESERVE and PB_EP_DAILY_LIMIT beat the eulerpool block; a pb ep flag b
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			a := pack.Active()
+			rc, err := pack.LoadRun(e.data)
+			if err != nil {
+				return err
+			}
 			if brief {
-				return e.printJSON(packsBrief(a))
+				out := packsBrief(a)
+				out["run"] = runBlock(rc)
+				return e.printJSON(out)
 			}
 			out := map[string]any{
+				"run":              runBlock(rc),
 				"active":           map[string]string{"country": a.Country.Name, "currency": a.Country.Currency, "broker": a.Broker.Name, "language": a.Language},
 				"built_in_country": pack.Names("country"),
 				"built_in_broker":  pack.Names("broker"),
@@ -73,6 +93,21 @@ Env PB_EP_RESERVE and PB_EP_DAILY_LIMIT beat the eulerpool block; a pb ep flag b
 	}
 	c.Flags().BoolVar(&brief, "brief", false, "only the active names, currency, withholding, taxes, fees and strategy")
 	return c
+}
+
+// runBlock is the run: block as pb packs prints it: each key's value (null when unset) and what it means.
+func runBlock(r pack.RunConfig) map[string]any {
+	out := map[string]any{"batch_size": nil, "parallel_batches": nil, "ask_before": nil, "means": r.Means()}
+	if r.BatchSize != nil {
+		out["batch_size"] = *r.BatchSize
+	}
+	if r.ParallelBatches != "" {
+		out["parallel_batches"] = r.ParallelBatches
+	}
+	if r.AskBefore != "" {
+		out["ask_before"] = r.AskBefore
+	}
+	return out
 }
 
 // packsBrief is the part of the active packs the analysts read: everything a rule or a cost needs,
