@@ -61,6 +61,9 @@ runs only while that pack is active, and several connectors can live side by sid
 - `livetool.RegisterBrokerFeed(brokerKey, open)`: the broker's news feed for non-US names.
 - `pbcli.RegisterReportExtension(f)` with `report.RegisterPage(page)`: data under the report's
   `extra`, and an extra report page (CSS, navigation button, view, script).
+- `pbcli.RegisterReviewExtension(f)`: rows of its own in `pb run review` (an account's received
+  dividends against the plan, say), added with `doc.AddRow(ticker, row)` before the summary is
+  counted; each row names its source.
 - `rules.RegisterNameCheck(f)` and `rules.RegisterPortfolioCheck(f)`: a rule of its own on every
   name's verdict or every portfolio check (an account's yearly deposit limit, say); it reads its
   limits from the strategy's `custom:` block.
@@ -126,6 +129,15 @@ working. A count or figure where 0 is real is written whenever its block is pres
   discount rate, shown at −2, 0 and +2 points) and `terminal_growth_pct` (growth after year 10 in
   `pb implied`'s two-stage view). Unset: no implied rows (no two-stage rows), listed under
   `strategy_unset`.
+- The `pb-levels` block: `fit.md` (portfolio-strategist) and `verdicts.md` (committee-chair) each end
+  with one fenced block marked ` ```yaml pb-levels `, a list of `{ticker, verdict, score, trigger,
+  add_below, trim_above, exit_if}` (a condition is `{field: "<file>.yaml <pb get path>", equals |
+  below | above}`; levels in the price currency). `pb run review` reads it; `pb run section` and the
+  report page leave it out; `pb run join` moves each part's block to the end as one. A misspelled
+  key makes the block a gap.
+- `data/runs/<date>/review_baseline.yaml` (written by `pb report build`): each watchlist name's
+  price, TTM dividend, yield, safe dividend, fair value and moat with their dates, as the run saw
+  them: the "then" of `pb run review`.
 - `edgar.yaml: ffo[].affo_millions` (a year's adjusted FFO in millions of USD, as a filing states it):
   `pb implied` reads a REIT's cash-flow view from it; without it that view is a gap.
 

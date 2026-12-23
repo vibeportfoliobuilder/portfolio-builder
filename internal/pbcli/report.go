@@ -114,6 +114,8 @@ func reportCmd(e *env) *cobra.Command {
 edgar), data/macro.yaml, the run's screen.yaml, every agent file (split into per-ticker sections at
 "## <TICKER>" headings), allocation_{balanced,income,growth,final}.yaml (each checked like pb portfolio
 check) and stress.md (split per mix), and writes one self-contained page with the data embedded.
+It also records each watchlist name's price, dividend, safety and human view in the run folder's
+review_baseline.yaml, the "then" of a later pb run review.
 Publish it with the Artifact tool; the URL is kept in data/report/artifact_url.txt.
 Example:
   pb report build --run <date>`,
@@ -124,6 +126,10 @@ Example:
 			doc, err := e.reportDoc(run)
 			if err != nil {
 				return err
+			}
+			// The run's record of each name for a later pb run review.
+			if _, err := e.writeReviewBaseline(run); err != nil {
+				doc.Notes = append(doc.Notes, "review_baseline.yaml not written: "+err.Error())
 			}
 			html, err := report.Render(doc)
 			if err != nil {
@@ -223,6 +229,7 @@ func (e *env) reportDoc(run string) (*reportDoc, error) {
 		if name == "" {
 			continue
 		}
+		md, _ = cutLevels(md) // the pb-levels block is pb run review's, not the page's
 		summary, parts := splitSections(md)
 		doc.Agents = append(doc.Agents, reportAgent{Key: af.Key, Label: af.Label, File: name, Summary: summary})
 		for head, body := range parts {

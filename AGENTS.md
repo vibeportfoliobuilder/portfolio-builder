@@ -64,6 +64,7 @@ mix), in one batch each. /portfolio-run has the steps.
 ./pb search "<q>" --ticker T      ./pb fetch-url <url>          ./pb news search|read …
 ./pb ep quota                     # Eulerpool's monthly request quota, last seen (free)
 ./pb implied <T…>|--watchlist [--scenarios <inputs.yaml>] --md   # growth the price implies at hurdle_return_pct (not a fair value)
+./pb run review --last|--run <date> --md   # a past run's names then against now, levels crossed, triggers met
 ```
 **Eulerpool's quota.** Every `./pb ep …` command reports `requests` and `quota`. On a `rate_limited`
 result the files listed under `kept` are older data, not missing data: cite them with their `as_of`,

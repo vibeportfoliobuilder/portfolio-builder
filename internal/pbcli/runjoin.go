@@ -92,7 +92,10 @@ func isTickerHead(head string, tickers map[string]bool) bool {
 func joinParts(names, contents []string, tickers map[string]bool) string {
 	var b, secs strings.Builder
 	title := ""
+	var levels []string
 	for i, c := range contents {
+		c, bl := cutLevels(c) // each part's pb-levels block goes to the end, as one block
+		levels = append(levels, bl...)
 		intro, sections := splitOrdered(c)
 		var rest []string
 		for _, l := range strings.Split(intro, "\n") {
@@ -120,7 +123,11 @@ func joinParts(names, contents []string, tickers map[string]bool) string {
 	if title == "" {
 		title = "# " + strings.TrimSuffix(partRe.ReplaceAllString(names[0], "$1"), ".md")
 	}
-	return fmt.Sprintf("%s (joined from %d batch files)\n\n%s%s", title, len(contents), b.String(), strings.TrimRight(secs.String(), "\n")+"\n")
+	out := fmt.Sprintf("%s (joined from %d batch files)\n\n%s%s", title, len(contents), b.String(), strings.TrimRight(secs.String(), "\n")+"\n")
+	if len(levels) > 0 {
+		out += "\n" + levelsBlock(levels)
+	}
+	return out
 }
 
 // runParts finds the batch files of a run matching glob, in the run folder and its parts/, grouped
@@ -212,7 +219,8 @@ func runCmd(e *env) *cobra.Command {
 		Short: "Join batch files (<base>_partN.md) into the one <base>.md the next agent reads",
 		Long: `When an agent ran the watchlist in batches it writes <base>_part1.md, _part2.md … (in the run folder
 or its parts/). join writes <base>.md beside them: the first part's title, each part's intro and batch-wide
-sections (as "#### <heading> (<part file>)"), then every "## <TICKER>" section in order. A <base>.md that
+sections (as "#### <heading> (<part file>)"), then every "## <TICKER>" section in order, and the parts'
+` + "```yaml pb-levels" + ` blocks as one block at the end. A <base>.md that
 already exists is kept unless --force. pb report build joins the same way on the fly when <base>.md is absent.
 Example:
   pb run join --run <date>`,
@@ -256,7 +264,7 @@ Example:
 	}
 	join.Flags().StringVar(&run, "run", "", "run date (default: the newest data/runs/<date>)")
 	join.Flags().BoolVar(&force, "force", false, "rewrite a <base>.md that already exists")
-	c.AddCommand(join, sectionCmd(e))
+	c.AddCommand(join, sectionCmd(e), reviewCmd(e))
 	return c
 }
 
@@ -273,7 +281,8 @@ func sectionCmd(e *env) *cobra.Command {
                      to the next heading of the same or a higher level; a number matches up to a
                      space or a dot, so 6.1 matches "### 6.1 Groups" but not "### 6.10 Exclusions"
 With no selector it prints the file's "##"/"###" headings (a table of contents). A bare file name
-(moat_review.md) is read from the newest run folder when data/ has no such file. Read-only.
+(moat_review.md) is read from the newest run folder when data/ has no such file. A fenced
+` + "```yaml pb-levels" + ` block (the levels pb run review reads) is never printed. Read-only.
 Examples:
   pb run section runs/<date>/moat_review.md --summary KO O
   pb run section verdicts.md MSFT
@@ -285,7 +294,8 @@ Examples:
 			if err != nil {
 				return err
 			}
-			out, err := pickSections(string(b), name, args[1:], summary, headings)
+			md, _ := cutLevels(string(b)) // the pb-levels block is for pb run review, not a section
+			out, err := pickSections(md, name, args[1:], summary, headings)
 			if err != nil {
 				return err
 			}
