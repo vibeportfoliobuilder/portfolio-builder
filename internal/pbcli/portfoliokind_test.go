@@ -13,16 +13,6 @@ import (
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/rules"
 )
 
-func writeFile(t *testing.T, p, body string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestPortfolioCheckReadsTheKindFromTheData(t *testing.T) {
 	data := t.TempDir()
 	// TFND has only a fund folder; TWAT is a fund on the watchlist; TSTK has only a stock folder.
