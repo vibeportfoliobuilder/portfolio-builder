@@ -65,6 +65,8 @@ type ScreenCandidate struct {
 	// Withholding is the payer country, tier and broker rate; Returns comes from pb ep returns --screen.
 	Withholding *rules.Withholding `yaml:"withholding,omitempty" json:"withholding,omitempty"`
 	Returns     *returns.Figures   `yaml:"returns,omitempty" json:"returns,omitempty"`
+	// YoC is the net yield on cost after 5 and 10 years on one payment today (pb screen enrich, screen_yoc.go).
+	YoC *ScreenYoC `yaml:"yoc,omitempty" json:"yoc,omitempty"`
 }
 
 // FundCandidate is one proposed fund. Bucket is a first guess from the name and class.
@@ -93,6 +95,8 @@ type FundCandidate struct {
 	// BrokerFacts are the broker's own fund figures from the connector's saved fund data
 	// (screenbroker.go), written by a screen enricher or pb screen enrich.
 	BrokerFacts *BrokerFacts `yaml:"broker_facts,omitempty" json:"broker_facts,omitempty"`
+	// YoC says why a fund has no yield on cost yet (pb screen enrich, screen_yoc.go).
+	YoC *ScreenYoC `yaml:"yoc,omitempty" json:"yoc,omitempty"`
 	// Favourites is computed by pb report build (the investor's names inside), never stored.
 	Favourites []Favourite `yaml:"-" json:"favourites"`
 }

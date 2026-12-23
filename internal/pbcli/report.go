@@ -63,6 +63,9 @@ type reportDoc struct {
 	Extra map[string]any `json:"extra,omitempty"`
 	// DividendSet says what the safety score's relative half was ranked among.
 	DividendSet *divscore.Set `json:"dividend_set,omitempty"`
+	// ScenarioBase is each name's base-case price CAGR from the run's scenario_inputs.yaml: the price
+	// growth the pages' DCA yield on cost uses for that name (else the strategy's price_growth_pct).
+	ScenarioBase map[string]float64 `json:"scenario_base_price_cagr,omitempty"`
 }
 
 type reportName struct {
@@ -268,6 +271,7 @@ func (e *env) reportDoc(run string) (*reportDoc, error) {
 	if readDBDoc(e.path("runs", run, "picks", run+".json"), &pk) == nil {
 		picked = pk.Stocks
 	}
+	doc.ScenarioBase = e.scenarioBase(run)
 	favs := e.favouriteNames(doc.Screen, w, picked)
 	if doc.Screen != nil {
 		for i := range doc.Screen.Funds {
@@ -454,6 +458,36 @@ func pruneFinancial(v any) any {
 		}
 	}
 	return m
+}
+
+// scenarioBase reads cases.base.price_cagr per name from the run's scenario_inputs.yaml, else its
+// batch files scenario_inputs_part<N>.yaml (a later part wins); nil when there is none.
+func (e *env) scenarioBase(run string) map[string]float64 {
+	dir := e.path("runs", run)
+	paths := []string{filepath.Join(dir, "scenario_inputs.yaml")}
+	if _, err := os.Stat(paths[0]); err != nil {
+		paths = scenarioParts(dir)
+	}
+	out := map[string]float64{}
+	for _, p := range paths {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var sf ScenarioFile
+		if yaml.Unmarshal(b, &sf) != nil {
+			continue
+		}
+		for _, n := range sf.Names {
+			if c, ok := n.Cases["base"]; ok && c.PriceCAGR != nil {
+				out[strings.ToUpper(n.Ticker)] = *c.PriceCAGR
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // profileRules are the strategy's portfolio thresholds the Portfolio page starts its editable rules

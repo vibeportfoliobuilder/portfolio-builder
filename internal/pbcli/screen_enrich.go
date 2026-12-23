@@ -47,6 +47,12 @@ eulerpool, or "eulerpool, carried from <run>".
 Every fund row without broker_facts gets them from data/etfs/<T>/broker.yaml when a connector saved that
 fund (same ISIN): the broker's yield, last dividend and currency, 5-year return with its return_basis
 (total, price or unknown: never a total return unless the basis says so), launch date, line and as_of.
+Every row also gets a yoc block, the net yield on cost after 5 and 10 years of one payment made today
+(no reinvestment): yoc_5y_pct and yoc_10y_pct = net_yield_pct × (1 + g)^(n−1), with g, growth_pct and
+growth_basis from rules.ProjectedDividendGrowth (the strategy's projection_growth_haircut × the lowest of
+the dividend CAGRs present: returns.dividend_growth_pct 10y and 5y, else growth_10y_pct, and growth_3y_pct;
+capped at projection_growth_cap_pct), the rule derived.yaml yoc_path and pb portfolio check use. A row
+without a net yield or a growth figure says why under n_a (funds: no dividend growth source yet).
 Examples:
   pb screen enrich --run <date>
   pb screen enrich --run <date> --deep-only --industry broker`,
@@ -125,6 +131,7 @@ Examples:
 				}
 				epTally(cl, rep)
 			}
+			fillScreenYoC(&doc)
 			p, err := e.writeYAML(doc, "runs", r, "screen.yaml")
 			if err != nil {
 				return err

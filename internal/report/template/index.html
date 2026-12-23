@@ -605,6 +605,35 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
     { g: "Broker", k: "broker_facts.launched", l: "Launched", html: function (r) { var b = r.broker_facts; return b && b.launched ? esc(b.launched) : naSpan(b ? "not stated" : "no broker fund data"); } }]
     .concat(retCols("returns", true), [{ k: "returns.listing", l: "Price series" }, { k: "manager", l: "Manager" }, { k: "reason", l: "Why" },
       { k: "stage", l: "Stage", n: 1, html: function (r) { return r.stage ? esc(r.stage) : "–"; } }, { k: "src", l: "Source", html: function (r) { return srcCell(r, true); } }]);
+  SC = withYoC(SC, "net_yield_pct"); FC = withYoC(FC, "returns.yield_pct");
+  // YoC 5y / 10y in the Yield group (nameYoC in the model block): r._yoc is set per render for the mode.
+  var yocMode = "one";
+  function yocCell(r, n) {
+    var z = r._yoc || { why: "–" }, v = z["y" + n];
+    if (!isNum(v)) return '<span class="na" title="' + esc(z.why) + '">– ' + esc(String(z.why).split(/[:(]/)[0].trim()) + "</span>";
+    return '<span title="' + esc(z.tip) + '">' + pc(v, 2) + "</span>";
+  }
+  function withYoC(cols, after) {
+    var i = cols.map(function (c) { return c.k; }).indexOf(after);
+    return cols.slice(0, i + 1).concat([{ g: "Yield", k: "yoc5", l: "YoC 5y", n: 1, html: function (r) { return yocCell(r, 5); } },
+      { g: "Yield", k: "yoc10", l: "YoC 10y", n: 1, html: function (r) { return yocCell(r, 10); } }], cols.slice(i + 1));
+  }
+  function setYoC(r, x) { var z = nameYoC(x, yocMode); r._yoc = z; r.yoc5 = isNum(z.y5) ? z.y5 : null; r.yoc10 = isNum(z.y10) ? z.y10 : null; }
+  // yocBar is the toggle between the two modes, with the assumptions of the one shown.
+  function yocBar(id) {
+    var st = STRAT, un = "not set in your strategy", amt = function (v) { return isNum(v) ? money(v) : un; };
+    var note = yocMode === "dca"
+      ? "DCA: each name as a one-line mix, as pb portfolio check projects it: start_amount " + amt(st.start_amount) + " on day one and monthly " + amt(st.monthly) +
+        " (the year's contributions bought mid-year), at a price growing by the scenario's base price_cagr where scenario_inputs.yaml has the name, else price_growth_pct " +
+        (isNum(st.price_growth_pct) ? st.price_growth_pct + "%" : un) + "; dividends reinvested into the line; yield on cost = the next twelve months' net dividend over all money paid in. Later money bought at higher prices pulls it below one payment; the reinvested dividends push it up."
+      : "One payment today, no reinvestment: net yield × (1 + g)^(n−1), g = projection_growth_haircut × the lowest dividend CAGR present, capped at projection_growth_cap_pct (rules.ProjectedDividendGrowth, as derived.yaml yoc_path and pb portfolio check). Net of withholding; growth and basis in each figure's tooltip.";
+    return '<div class="bar"><label class="small" for="yoc-mode-' + id + '">Yield on cost</label><select id="yoc-mode-' + id + '"><option value="one"' + (yocMode === "one" ? " selected" : "") +
+      '>one payment today</option><option value="dca"' + (yocMode === "dca" ? " selected" : "") + '>DCA: start amount + monthly</option></select><span class="small muted">' + esc(note) + "</span></div>";
+  }
+  document.addEventListener("change", function (ev) {
+    var t = ev.target;
+    if (t && (t.id === "yoc-mode-s" || t.id === "yoc-mode-w")) { yocMode = t.value; renderScreen(); if ((D.names || []).length) renderWlSummary(); }
+  });
   // policyOf is the broker's distribution policy where synced, else the public screener's class.
   function policyOf(r) { var p = get(r, "facts.distribution_policy"); return p ? p.charAt(0) + p.slice(1).toLowerCase() : (r.class || "–"); }
   // taxLabel is "US · C 30%": the payer country, the tier and the rate the broker keeps.
@@ -679,6 +708,7 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
       $("#screen-funds").hidden = true; return;
     }
     var stocks = sc.stocks || [], funds = sc.funds || [];
+    stocks.forEach(function (r) { setYoC(r, screenYoCIn(r, D.scenario_base_price_cagr)); }); funds.forEach(function (r) { setYoC(r, fundYoCIn(r)); });
     var screenFoot = '<p class="small muted pad">Yield: the screener\'s, net after the broker\'s withholding. Growth and returns: compound per year from Eulerpool\'s prices and dividend ledger (pb ep returns); total return reinvests each dividend at its ex-month close, gross of withholding. Country · tax: the payer\'s country, its tier (S 0%, A under 15%, B 15–30%, C 30%+) and the rate the broker keeps (country and broker packs). "n/a" says why a figure is missing. In a two-stage screen (Stage column) a stage-1 row carries the broker\'s screener figures only: its Eulerpool figures are blank (stage 1: broker data only), never 0; a stage-1 pick gets them at the watchlist step. Source: where each figure came from (broker, eulerpool, or eulerpool carried from an earlier date).</p>';
     var n = picks.stocks.size, full = n >= MAXPICK, okN = n >= MINPICK && n <= MAXPICK;
     var rows = sortRows(stocks.filter(function (r) {
@@ -708,7 +738,7 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
       (stocks.concat(funds).some(function (r) { return r.stage; }) ? '<div class="field"><label for="f-stage">Stage</label><select id="f-stage"><option value="">Both stages</option><option value="2"' + (sState.stage === "2" ? " selected" : "") + '>Stage 2 (Eulerpool data)</option><option value="1"' + (sState.stage === "1" ? " selected" : "") + ">Stage 1 (broker data only)</option></select></div>" : "") +
       '<div class="field"><label for="f-flag">Flagged</label><select id="f-flag"><option value="">Show</option><option value="1"' + (sState.hideFlag ? " selected" : "") + ">Hide</option></select></div>" +
       '<span class="state-line">' + rows.length + " of " + stocks.length + " shown</span></div>" +
-      '<div class="tscroll"><table id="t-stocks">' + head(SC, sState, "s", "Pick") + "<tbody>" + rows.map(function (r) {
+      yocBar("s") + '<div class="tscroll"><table id="t-stocks">' + head(SC, sState, "s", "Pick") + "<tbody>" + rows.map(function (r) {
         var on = picks.stocks.has(rowKey(r));
         return '<tr class="' + (on ? "picked" : "") + '"><td><input type="checkbox" data-pick="stocks" value="' + esc(rowKey(r)) + '" aria-label="Pick ' + esc(r.ticker) + '"' + (on ? " checked" : "") + (!on && full ? " disabled" : "") + "></td>" + rowCells(r, SC) + "</tr>";
       }).join("") + "</tbody></table></div>" + screenFoot;
@@ -889,6 +919,7 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
     { k: "verdict", l: "Verdict", html: function (r) { return verdictChip(r.verdict) || "–"; } },
     { k: "fav", l: "Your names inside", html: function (r) { return r.kind === "etf" ? favCell(r.n.favourites) : "–"; } }
   ]);
+  WC = withYoC(WC, "net_yield_pct");
   // Gate 2: the investor picks the 10 to 15 names the portfolio builder may use, saved to
   // universe/<run> in the artifact db, or downloaded where the page has no database.
   var MINU = FINALR[0], MAXU = FINALR[1], uni = new Set(), uniDirty = false, uniSaving = false, savedUni = null;
@@ -923,11 +954,12 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
   });
   function renderWlSummary() {
     var rows = (D.names || []).map(wlRow);
+    rows.forEach(function (r) { setYoC(r, wlYoCIn(r.n, D.scenario_base_price_cagr)); });
     var nSpecial = rows.filter(function (r) { return get(r.n, "derived.special_dividends"); }).length;
     if (wState.special) rows = rows.filter(function (r) { return get(r.n, "derived.special_dividends"); });
     if (wState.key) rows = sortRows(rows, wState);
     var ds = D.dividend_set;
-    $("#wl-summary").innerHTML = '<div class="bar"><label class="small"><input type="checkbox" id="w-special"' + (wState.special ? " checked" : "") + "> Only special-dividend payers (" + nSpecial + ")</label>" + pickBar() + "</div>" + "<table>" + head(WC, wState, "w") + "<tbody>" + rows.map(function (r) { return "<tr>" + rowCells(r, WC) + "</tr>"; }).join("") + "</tbody></table>" +
+    $("#wl-summary").innerHTML = '<div class="bar"><label class="small"><input type="checkbox" id="w-special"' + (wState.special ? " checked" : "") + "> Only special-dividend payers (" + nSpecial + ")</label>" + pickBar() + "</div>" + yocBar("w") + "<table>" + head(WC, wState, "w") + "<tbody>" + rows.map(function (r) { return "<tr>" + rowCells(r, WC) + "</tr>"; }).join("") + "</tbody></table>" +
       '<p class="small muted pad">Growth and returns are compound per year (pb ep returns, pb derive); total return reinvests dividends gross of withholding. Div safety: the dividend safety score, 0–100 in bands (Very Safe over 80, Safe over 60, Borderline over 40, Unsafe over 20). It adds six pillars (payout cover 30, balance sheet 25, cash generation 15, dividend record 15, business quality 10, recession behaviour 5); a figure the data lacks shrinks the denominator; a cut in the last ten years caps it at 40 and a payout above both earnings and free cash flow at 35. ' +
       (ds && ds.companies >= 3 ? "Shown 60/40 with its place among the " + ds.companies + " watchlist stocks." : "With fewer than three stocks on the watchlist no place among them is ranked, so the absolute score is shown.") + " Safe-div rules: your strategy's pass/fail checks.</p>";
   }
@@ -1350,6 +1382,60 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
     var y = l.kind === "etf_acc" ? 0 : (l.y || 0), fund = l.kind !== "stock";
     return { w: l.w || 0, y: y, wh: l.wh || 0, g: l.g || 0, pg: typeof l.pg === "number" && isFinite(l.pg) ? l.pg : DEFAULT_PG, fund: fund, acc: l.kind === "etf_acc",
       ccy: y > 0 ? String(l.dccy || "").toUpperCase() : "", buy: String(fund ? (l.tccy || "") : (l.tccy || l.dccy || "")).toUpperCase() };
+  }
+  // Yield on cost per name after 5 and 10 years (the Screen and Watchlist pages), in two modes.
+  // "one": one payment today, no reinvestment: the figures pb wrote (screen.yaml yoc from pb screen
+  // enrich; derived.yaml yoc_path.years_pct[4] and [9]), net yield × (1 + g)^(n−1).
+  // "dca": the name as a one-line mix, projectYoC (rules.ProjectYoC) with the strategy's start_amount
+  // and monthly, priced at the scenario's base price_cagr (scenario_inputs.yaml) else price_growth_pct:
+  // pb portfolio check's year-5 and year-10 yield on all money paid in for that line alone.
+  function yocNum(v) { return typeof v === "number" && isFinite(v); }
+  var FUND_YOC_NA = "fund: no dividend growth source yet (pb portfolio check projects funds without one too)";
+  function dcaYoC(l, start, monthly) {
+    var p = projectYoC([yocLine({ kind: "stock", w: 1, y: l.y, wh: l.wh, g: l.g, pg: l.pg, dccy: l.dccy, tccy: l.tccy })], start, monthly, 10, INFL);
+    var at = function (n) { var r = p[n - 1]; return r && r.contributed > 0 ? r.fwd / r.contributed * 100 : null; };
+    return { y5: at(5), y10: at(10) };
+  }
+  // yocPG is the price growth DCA buys at: the scenario's base case where it has the name, else the strategy's.
+  function yocPG(ticker, base) {
+    var b = base ? base[String(ticker || "").toUpperCase()] : null;
+    if (yocNum(b)) return { pg: b, basis: "the scenario's base price_cagr " + b + "% (scenario_inputs.yaml)" };
+    if (yocNum(STRAT.price_growth_pct)) return { pg: +STRAT.price_growth_pct, basis: "price_growth_pct " + STRAT.price_growth_pct + "% (strategy)" };
+    return { pg: null, basis: "" };
+  }
+  // The inputs of one row: a Screen stock (its yoc block), a Screen fund, a Watchlist name (derived.yaml).
+  function screenYoCIn(r, base) {
+    var yc = r.yoc || null, w = r.withholding;
+    // The withholding the row's net yield was taken at: its rate, else what gross and net imply.
+    var wh = w ? +w.rate_pct : yocNum(r.withholding_pct) ? +r.withholding_pct : yocNum(r.yield_pct) && r.yield_pct > 0 && yocNum(r.net_yield_pct) ? (1 - r.net_yield_pct / r.yield_pct) * 100 : 0;
+    return { ticker: r.ticker, one5: yc && yc.yoc_5y_pct, one10: yc && yc.yoc_10y_pct, why: !yc ? "run pb screen enrich" : yc.n_a || "",
+      src: yc ? yc.source : "", y: r.yield_pct, wh: wh, net: yc && yc.net_yield_pct, g: yc && yc.growth_pct,
+      gBasis: yc && yc.growth_basis, dccy: r.currency, tccy: r.currency, base: base };
+  }
+  function fundYoCIn(r) { return { why: (r.yoc && r.yoc.n_a) || FUND_YOC_NA }; }
+  function wlYoCIn(n, base) {
+    if (n.kind === "etf") return { why: FUND_YOC_NA };
+    var d = n.derived || null, p = d && d.yoc_path, w = d && (d.rules || {}).withholding, ys = (p && p.years_pct) || [];
+    return { ticker: n.ticker, one5: ys[4], one10: ys[9], why: !d ? "not derived" : p ? "" : "no net yield or dividend growth figure (derived.yaml has no yoc_path)",
+      src: "derived.yaml yoc_path.years_pct[4] and [9]", y: d && d.yield_pct, wh: w ? +w.rate_pct : 0, net: p && p.net_yield_pct, g: p && p.growth_pct,
+      gBasis: p && p.growth_basis, dccy: (d && d.dividend_currency) || n.currency, tccy: n.currency || (d && d.dividend_currency), base: base };
+  }
+  // nameYoC is a row's two figures in a mode: { y5, y10, tip } or { why } when it has none.
+  function nameYoC(x, mode) {
+    if (x.why) return { why: x.why };
+    var gl = "dividend growth " + x.g + "% (" + x.gBasis + ")";
+    if (mode !== "dca") {
+      if (!yocNum(x.one5) || !yocNum(x.one10)) return { why: "no projection" };
+      return { y5: x.one5, y10: x.one10, tip: "One payment today, no reinvestment: net yield " + x.net + "% × (1 + g)^(n−1), " + gl + ". Source: " + x.src };
+    }
+    var start = STRAT.start_amount, monthly = STRAT.monthly;
+    if (!yocNum(start) && !yocNum(monthly)) return { why: "start_amount and monthly are not set in your strategy" };
+    var pg = yocPG(x.ticker, x.base);
+    if (pg.pg == null) return { why: "price_growth_pct is not set in your strategy, and scenario_inputs.yaml has no base case for the name" };
+    if (!yocNum(x.y) || !yocNum(x.g)) return { why: "no yield or dividend growth" };
+    var r = dcaYoC({ y: x.y, wh: x.wh, g: x.g, pg: pg.pg, dccy: x.dccy, tccy: x.tccy }, +start || 0, +monthly || 0);
+    return { y5: r.y5, y10: r.y10, tip: "DCA: start amount " + (+start || 0) + " on day one and " + (+monthly || 0) + " a month (strategy start_amount, monthly), price growth " + pg.basis +
+      ", " + gl + ", gross yield " + x.y + "% less " + Math.round(x.wh * 100) / 100 + "% withholding; dividends reinvested into the line, as pb portfolio check does; yield on cost = the next twelve months' net dividend over all money paid in" };
   }
   // </pb-model>
   function yocLines() { return S.lines.map(yocLine); }
