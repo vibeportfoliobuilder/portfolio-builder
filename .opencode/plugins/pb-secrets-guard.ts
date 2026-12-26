@@ -1,11 +1,15 @@
 // pb-secrets-guard.ts - OpenCode's copy of .claude/hooks/secrets-guard.py: before a tool writes,
 // edits, patches or runs a command, its text goes to scripts/secrets-scan.py, and a hit stops the
 // call with the scanner's reason (never the value). For a `git commit` the staged diff is scanned
-// too. OpenCode loads every file in .opencode/plugins/ on its own; opencode.jsonc notes it.
+// too. OpenCode loads every file in .opencode/plugins/ on its own; opencode.jsonc notes it. It needs
+// OpenCode 2's plugin shape: a default export with an id and a setup function (a plain object, so
+// nothing has to be installed). OpenCode 2 names the command tool "shell"; "bash" is its old name.
 // It fails open on its own errors (no python3, a crash, a timeout) and closed on a hit.
 import { spawnSync } from "node:child_process"
 import { basename, isAbsolute, join, normalize, relative } from "node:path"
+import { fileURLToPath } from "node:url"
 
+const ROOT = fileURLToPath(new URL("../../", import.meta.url)).replace(/[\\/]$/, "")
 const TIMEOUT_MS = 20_000
 const GIT_COMMIT = /\bgit\b[^;&|\n]*\scommit\b/
 
@@ -47,34 +51,38 @@ function texts(args: Record<string, unknown>): string[] {
   return out
 }
 
-export const PbSecretsGuard = async ({ directory, worktree }: { directory?: string; worktree?: string }) => {
-  const root = worktree || directory || process.cwd()
-  return {
-    "tool.execute.before": async (input: { tool: string }, output: { args: Record<string, unknown> }) => {
-      const tool = (input?.tool || "").toLowerCase()
-      if (!/^(write|edit|multiedit|patch|apply_patch|bash)$/.test(tool)) return
-      const args = output?.args ?? {}
-      const path = String(args.filePath ?? args.file_path ?? args.path ?? "")
-      if (tool !== "bash" && secretHome(root, path)) return
-      const found: string[] = []
-      try {
-        for (const t of texts(args)) {
-          // A patch's text is a diff: only its added lines count, so removing a secret is allowed.
-          const hits = scan(root, t, tool === "bash" ? "the command" : basename(path) || tool, /patch/.test(tool))
-          if (hits) found.push(...hits)
-        }
-        const cmd = typeof args.command === "string" ? args.command : ""
-        if (tool === "bash" && GIT_COMMIT.test(cmd)) {
-          const diff = stagedDiff(root)
-          const hits = diff === null ? null : scan(root, diff, "the commit", true)
-          if (hits) found.push(...hits)
-        }
-      } catch {
-        return // fail open: a broken guard never blocks the session
-      }
-      if (found.length) {
-        throw new Error([...new Set(found)].join("; ") + ". Remove it, or keep it in .env or data/secrets/ and refer to it by name.")
-      }
-    },
+// check throws when a call would write or run something that looks like a secret.
+export function check(root: string, name: string, args: Record<string, unknown>): void {
+  const tool = (name || "").toLowerCase()
+  if (!/^(write|edit|multiedit|patch|apply_patch|shell|bash)$/.test(tool)) return
+  const command = tool === "shell" || tool === "bash"
+  const path = String(args.path ?? args.filePath ?? args.file_path ?? "")
+  if (!command && secretHome(root, path)) return
+  const found: string[] = []
+  try {
+    for (const t of texts(args)) {
+      // A patch's text is a diff: only its added lines count, so removing a secret is allowed.
+      const hits = scan(root, t, command ? "the command" : basename(path) || tool, /patch/.test(tool))
+      if (hits) found.push(...hits)
+    }
+    if (command && typeof args.command === "string" && GIT_COMMIT.test(args.command)) {
+      const diff = stagedDiff(root)
+      const hits = diff === null ? null : scan(root, diff, "the commit", true)
+      if (hits) found.push(...hits)
+    }
+  } catch {
+    return // fail open: a broken guard never blocks the session
   }
+  if (found.length) {
+    throw new Error([...new Set(found)].join("; ") + ". Remove it, or keep it in .env or data/secrets/ and refer to it by name.")
+  }
+}
+
+export default {
+  id: "pb-secrets-guard",
+  async setup(ctx: any) {
+    await ctx.tool.hook("execute.before", async (event: any) => {
+      check(ROOT, String(event?.tool ?? ""), event?.input ?? {})
+    })
+  },
 }

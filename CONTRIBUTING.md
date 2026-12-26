@@ -14,6 +14,7 @@ coding sessions.
   library only, no network): the secrets scanner `scripts/secrets-scan.py` and the hooks that call it,
   `.claude/hooks/secrets-guard.py` (Claude Code's `PreToolUse` hook in `.claude/settings.json`),
   `.opencode/plugins/pb-secrets-guard.ts` (OpenCode) and the opt-in `scripts/git-hooks/pre-commit`.
+  The plugin's test loads it with node as OpenCode 2 does (node 22.18 or later, else it skips).
   A hook fails open on its own errors and closed on a hit. A fork's own scanner shapes go in
   `data/secrets/patterns.txt` (one regex per line, never committed).
 - **Tests are frozen.** Every existing `*_test.go` is a baseline: when something breaks, fix the
