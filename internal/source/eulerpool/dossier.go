@@ -320,6 +320,8 @@ func (s *fetchState) soft(ctx context.Context, what string, err error) bool {
 	switch {
 	case errors.Is(err, ErrEstimated):
 		// An estimate counts the route and builds nothing.
+	case errors.Is(err, ErrAddonRequired):
+		s.gap("%s: not in your Eulerpool plan (%v)", what, err)
 	case errors.Is(err, ErrUnauthorized) || Limited(err) || ctx.Err() != nil:
 		if s.fatal == nil {
 			s.fatal = err
@@ -708,6 +710,11 @@ func finishRatios(d *Dossier) {
 func (c *Client) fetchAnalyst(ctx context.Context, s *fetchState, isin, country string, scale float64, now time.Time) {
 	a := &Analyst{}
 	pt, err := c.PriceTarget(ctx, isin)
+	if errors.Is(err, ErrAddonRequired) {
+		// The estimates are the same add-on: asking for them would only spend a request.
+		s.gap("analyst price target and estimates: not in your Eulerpool plan (%v)", err)
+		return
+	}
 	if s.soft(ctx, "price target", err) {
 		ts := 1.0
 		if scale != 1 && pt.Mean.OK && s.d.Price.Current != nil && pt.Mean.V > 20**s.d.Price.Current {

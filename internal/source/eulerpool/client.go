@@ -3,6 +3,7 @@ package eulerpool
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -46,6 +47,8 @@ var (
 	ErrNoKey = errors.New("eulerpool: no API key (set " + KeyEnv + ")")
 	// ErrUnauthorized is a 401 or 403: the key was refused or the tier does not cover the route.
 	ErrUnauthorized = errors.New("eulerpool: the API key was refused")
+	// ErrAddonRequired is a 403 whose body names a paid add-on the plan lacks.
+	ErrAddonRequired = errors.New("eulerpool: add-on required")
 	// ErrNotFound is a 404: the vendor has no such security or no such dataset for it.
 	ErrNotFound = errors.New("eulerpool: not found")
 )
@@ -207,7 +210,12 @@ func (c *Client) getKeyed(ctx context.Context, path string, q url.Values, key st
 		c.observe(resp.Header)
 		switch resp.StatusCode {
 		case http.StatusOK:
-		case http.StatusUnauthorized, http.StatusForbidden:
+		case http.StatusUnauthorized:
+			return nil, fmt.Errorf("%w: %s: http %d", ErrUnauthorized, path, resp.StatusCode)
+		case http.StatusForbidden:
+			if addon, ok := addonRequired(raw); ok {
+				return nil, fmt.Errorf("%w: %s needs the %s add-on", ErrAddonRequired, path, addon)
+			}
 			return nil, fmt.Errorf("%w: %s: http %d", ErrUnauthorized, path, resp.StatusCode)
 		case http.StatusNotFound:
 			if c.Cache != nil {
@@ -236,6 +244,18 @@ func (c *Client) getKeyed(ctx context.Context, path string, q url.Values, key st
 		return nil, budget
 	}
 	return raw, err
+}
+
+// addonRequired recognizes the vendor's 403 for a route whose add-on the plan does not include.
+func addonRequired(raw []byte) (string, bool) {
+	var b struct {
+		Code  string `json:"code"`
+		Addon string `json:"addon"`
+	}
+	if json.Unmarshal(raw, &b) != nil || b.Code != "addon_required" {
+		return "", false
+	}
+	return strings.ReplaceAll(strings.TrimSpace(b.Addon), "_", " "), true
 }
 
 // notFoundMarker is what the cache holds for a 404, so an absent dataset is not re-asked within its TTL.
