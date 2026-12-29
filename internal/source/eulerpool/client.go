@@ -176,7 +176,7 @@ func (c *Client) getKeyed(ctx context.Context, path string, q url.Values, key st
 		}
 		return nil, &LimitError{Quota: true, Window: w, At: c.now(), Err: &StatusError{Source: "eulerpool", Status: http.StatusTooManyRequests, Path: path, Body: why}}
 	}
-	u := c.base() + key
+	u := c.base() + cacheKey(path, q) // never key: a stable cache key is not the request
 	build := func() (*http.Request, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
