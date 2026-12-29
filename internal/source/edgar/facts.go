@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/docfmt"
 )
@@ -23,6 +25,28 @@ type CompanyFacts struct {
 	CIK        int                           `json:"cik"`
 	EntityName string                        `json:"entityName"`
 	Facts      map[string]map[string]Concept `json:"facts"`
+}
+
+// UnmarshalJSON accepts the CIK as a number or a zero-padded string: the SEC serves both.
+func (f *CompanyFacts) UnmarshalJSON(b []byte) error {
+	var raw struct {
+		CIK        json.RawMessage               `json:"cik"`
+		EntityName string                        `json:"entityName"`
+		Facts      map[string]map[string]Concept `json:"facts"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	f.EntityName, f.Facts, f.CIK = raw.EntityName, raw.Facts, 0
+	s := strings.Trim(strings.TrimSpace(string(raw.CIK)), `"`)
+	if s != "" && s != "null" {
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			return fmt.Errorf("edgar: companyfacts cik %q: %w", s, err)
+		}
+		f.CIK = n
+	}
+	return nil
 }
 
 // Concept is one tag's values, keyed by the unit they are measured in.

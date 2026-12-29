@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -172,8 +173,11 @@ func (c *Client) Submissions(ctx context.Context, cik int) (Submissions, error) 
 
 // Resolve finds a line's filer by its ticker and its name, so a foreign private issuer (a 20-F
 // or 40-F filer) is found whatever its ISIN says. The ticker's registrant wins when the names
-// agree or no name is given; a ticker held by a company of another name, or no ticker at all,
-// falls back to the one registrant whose name is the same company (SameCompany). How says which.
+// agree or no name is given. A ticker held by a company of another name, or no ticker at all, falls
+// back to the one registrant whose name is the same company (SameCompany). A holder whose name only
+// opens like the line's (a broker's shortened "Lockheed") is taken, said so in how, unless another
+// registrant has the line's exact name: PRUDENTIAL PLC is not the PRU of PRUDENTIAL FINANCIAL. A
+// ticker whose holder is another company is refused: a symbol abroad can be a US company's too.
 func (c *Client) Resolve(ctx context.Context, ticker, name string) (r Registrant, how string, err error) {
 	r, err = c.Registrant(ctx, ticker)
 	if err != nil && !errors.Is(err, ErrNotARegistrant) {
@@ -182,13 +186,15 @@ func (c *Client) Resolve(ctx context.Context, ticker, name string) (r Registrant
 	if err == nil && (strings.TrimSpace(name) == "" || SameCompany(name, r.Name)) {
 		return r, "ticker", nil
 	}
+	opens := err == nil && namePrefix(name, r.Name)
 	byName, nerr := c.byName(name)
 	switch {
-	case nerr == nil:
+	case nerr == nil && (!opens || slices.Equal(nameWords(name), nameWords(byName.Name))):
 		return byName, "name", nil
+	case opens:
+		return r, "ticker (the SEC's name " + r.Name + " opens like " + strings.TrimSpace(name) + ")", nil
 	case err == nil:
-		// The ticker answered with another name and no name matched: keep the ticker's, said so.
-		return r, "ticker (the SEC's name " + r.Name + " differs from " + strings.TrimSpace(name) + ")", nil
+		return Registrant{}, "", fmt.Errorf("%w: %s (the symbol is %s's; no SEC registrant named like %q)", ErrNotARegistrant, strings.ToUpper(strings.TrimSpace(ticker)), r.Name, strings.TrimSpace(name))
 	}
 	return Registrant{}, "", fmt.Errorf("%w: %s (%s)", ErrNotARegistrant, strings.ToUpper(strings.TrimSpace(ticker)), nerr)
 }

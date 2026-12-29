@@ -15,7 +15,7 @@ var legalWords = map[string]bool{}
 func init() {
 	for w := range strings.FieldsSeq("INC INCORPORATED CORP CORPORATION CO COS COMPANY COMPANIES LTD LIMITED LLC LP " +
 		"PLC SA SE NV AG AB ASA OYJ SPA AKTIENGESELLSCHAFT ADR ADS CL CLASS THE SHS SHARES NON VTG REG REGISTERED " +
-		"SPONSORED SP HOLDING HOLDINGS GROUP GRP NY A B C N V CI PUBL") {
+		"SPONSORED SP HOLDING HOLDINGS GROUP GRP GROEP NY A B C N V CI PUBL") {
 		legalWords[w] = true
 	}
 }
@@ -47,6 +47,18 @@ func abbreviates(a, b string) bool {
 	if a == "" || a[0] != b[0] {
 		return false
 	}
+	if a == b {
+		return true
+	}
+	// A one-letter remnant ("CI&T Inc" -> "T") is not an abbreviation. A longer one keeps the
+	// word's opening (NATL) or drops its vowels (MFG, SVCS), so that a short name is not read out
+	// of another word (AXA / ALEXANDERS).
+	if len(a) < 2 {
+		return false
+	}
+	if len(a) >= 3 && !strings.HasPrefix(b, a[:3]) && strings.ContainsAny(a[1:], "AEIOU") {
+		return false
+	}
 	rest := b
 	for i := range len(a) {
 		at := strings.IndexByte(rest, a[i])
@@ -54,6 +66,24 @@ func abbreviates(a, b string) bool {
 			return false
 		}
 		rest = rest[at+1:]
+	}
+	return true
+}
+
+// namePrefix reports the shorter name's identifying words as the longer name's opening words:
+// a broker's shortened row ("Lockheed" for LOCKHEED MARTIN CORP). Weaker than SameCompany.
+func namePrefix(a, b string) bool {
+	x, y := nameWords(a), nameWords(b)
+	if len(x) == 0 || len(y) == 0 {
+		return false
+	}
+	if len(x) > len(y) {
+		x, y = y, x
+	}
+	for i := range x {
+		if !abbreviates(x[i], y[i]) {
+			return false
+		}
 	}
 	return true
 }
