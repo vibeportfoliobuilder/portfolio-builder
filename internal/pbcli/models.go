@@ -17,7 +17,7 @@ import (
 const modelsLong = `data/config.yaml's models: block names the model each analyst runs on:
   models:
     default: <provider>/<model>      # every agent not named below, the conversation and the title model
-    main: <provider>/<model>         # optional: OpenCode's conversation model (where the builder runs)
+    main: <provider>/<model>         # optional: OpenCode's conversation model
     small_model: <provider>/<model>  # optional: OpenCode's title model (unset: default)
     agents:
       scenario-analyst: <provider>/<model>[#effort]

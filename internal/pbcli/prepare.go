@@ -214,8 +214,8 @@ func runPrepareCmd(e *env) *cobra.Command {
 them into one compact Markdown file: data/runs/<date>/prepared/<agent>.md, or <agent>_part<N>.md with --part.
 The agent reads it first; its read-only helpers stay for anything missing and for checking a figure.
 Agents (a recipe per agent, in code): moat-reviewer, ceo-filter, scenario-analyst, news-macro-analyst,
-committee-chair, portfolio-strategist (moat_reviewer etc. also accepted). The stress tester works on the
-mixes and gets no pack.
+committee-chair, portfolio-strategist (moat_reviewer etc. also accepted). The mix builder and the stress
+tester work on the mixes and get no pack.
   moat-reviewer         human_view.yaml moat, trend, Economic Moat commentary and dates; pb facts; ratios
                         and margin series; derived.yaml group, cap band, broker_consensus; broker targets;
                         the latest 10-K; the name's screen_notes.md rows (funds: out of scope)
@@ -256,8 +256,8 @@ Examples:
 				return fmt.Errorf("--run: no run folder under %s", e.path("runs"))
 			}
 			name := prepAgentName(agent)
-			if name == "stress-tester" {
-				return fmt.Errorf("--agent stress-tester: it works on the mixes and gets no prepared file")
+			if name == "stress-tester" || name == "mix-builder" {
+				return fmt.Errorf("--agent %s: it works on the mixes and gets no prepared file", name)
 			}
 			r, ok := prepRecipes[name]
 			if !ok {

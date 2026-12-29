@@ -284,6 +284,7 @@ func TestShippedFilesAreTheClaudePreset(t *testing.T) {
     scenario-analyst: claude-agent/opus#high
     committee-chair: claude-agent/opus#high
     portfolio-strategist: claude-agent/opus#high
+    mix-builder: claude-agent/opus#high
 `)
 	p, err := Build("../..", c)
 	if err != nil {

@@ -94,7 +94,7 @@ you trust the folder: Codex runs the analysts as its own subagents only with bot
 With OpenCode, type `opencode` instead. Inside it, `/connect` adds **Claude Agent**, which uses your
 Claude plan through Claude Code's login. The folder is set up for it: the conversation runs on
 Sonnet, and each analyst on the model it has in Claude Code (Opus at high effort for the scenarios,
-the chair and the strategist; Sonnet at medium for the others). With another provider, such as an
+the chair, the strategist and the mix builder; Sonnet at medium for the others). With another provider, such as an
 Anthropic API key, connect that instead, set the models in `data/config.yaml: models:` and run
 `./pb models apply` (see "Choosing the models" below). OpenCode runs the analysts as subagents in the background; the
 assistant waits for each one's report. Its `/undo` does not restore files that git ignores, and the
@@ -154,10 +154,10 @@ new model with /model-bench before you switch.
 
 | Preset | Models | Cost per run |
 |---|---|---|
-| `budget` | DeepSeek V4.1 Flash for every agent; the builder with the solver | about $2 |
+| `budget` | DeepSeek V4.1 Flash for every agent, the mix builder included | about $2 |
 | `best-reports` | `budget`, plus MiniMax M4 for scenario-analyst and portfolio-strategist | about $13 |
-| `double-research` | moat, CEO, scenario and news run on DeepSeek **and** MiniMax (`second:`); a DeepSeek chair reads both; MiniMax strategist; DeepSeek builder (solver) and stress | about $25 |
-| `claude` | Opus for the scenarios, the chair and the strategist, Sonnet for the rest (the files as shipped) | your Claude plan |
+| `double-research` | moat, CEO, scenario and news run on DeepSeek **and** MiniMax (`second:`); a DeepSeek chair reads both; MiniMax strategist; DeepSeek mix builder and stress | about $25 |
+| `claude` | Opus for the scenarios, the chair, the strategist and the mix builder, Sonnet for the rest (the files as shipped) | your Claude plan |
 
 ## Your data stays yours
 

@@ -25,7 +25,7 @@ var ResearchAgents = []string{"moat-reviewer", "ceo-filter", "scenario-analyst",
 type Config struct {
 	// Default runs every agent not named under Agents, the conversation (Main) and the title model.
 	Default string `yaml:"default,omitempty"`
-	// Main is OpenCode's conversation model (opencode.jsonc "model"), where the builder runs.
+	// Main is OpenCode's conversation model (opencode.jsonc "model").
 	Main string `yaml:"main,omitempty"`
 	// SmallModel is OpenCode's title model (opencode.jsonc "small_model"): the first message of
 	// every untitled session goes to it.

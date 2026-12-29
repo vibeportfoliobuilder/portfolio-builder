@@ -8,7 +8,7 @@ Usage: run_step.py --sandbox DIR --step ID --model MODEL (--prompt TEXT | --prom
 
 The command (default: OpenCode, `opencode run --standalone --auto --format json --title {title}
 --agent {agent} -m {model} {prompt}`) runs in the sandbox in its own process group; with no
---agent the `--agent {agent}` pair is dropped (the builder runs as the main session). Its stdout
+--agent the `--agent {agent}` pair is dropped (the main session: the mock check). Its stdout
 goes to <logs>/<step>.jsonl, stderr to <step>.err. The watchdog kills the group after --timeout
 seconds. The spend stop runs --spend-cmd (the investor's own command printing the dollars spent so
 far, e.g. a call to the provider's usage endpoint) every --poll seconds and kills the group once
@@ -119,7 +119,7 @@ def main(argv=None):
     ap.add_argument("--sandbox", required=True)
     ap.add_argument("--step", required=True, help="a step id for the logs, e.g. 1-moat or moat-r2")
     ap.add_argument("--model", required=True)
-    ap.add_argument("--agent", default="", help="the subagent (none: the main session, the builder)")
+    ap.add_argument("--agent", default="", help="the subagent (none: the main session, the mock check)")
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--prompt")
     g.add_argument("--prompt-file")

@@ -24,7 +24,8 @@ Every agent reads `data/profile/investor_profile.md`, `data/watchlist.yaml`, and
 | `news_macro_<date>.md` | news-macro-analyst (Nellie) | `moat_review.md`, `ceo_review.md`, `screen_notes.md`, an earlier run's `verdicts.md`, `data/market_news.yaml` |
 | `verdicts.md` | committee-chair (Charlie) | `moat_review.md`, `ceo_review.md`, `scenarios.md`, `news_macro_<date>.md`, `screen_notes.md`, `run_compare.md`, an earlier run's files through `./pb run review` |
 | `fit.md` | portfolio-strategist (Harry) | all of the above, `data/portfolio/*.yaml`, an earlier `allocation_final.yaml`, `fit_probe.yaml` + `fit_probe_check.yaml` |
-| `idea_challenge.md`, `blueprint.md`, `builder_notes.md`, `solve_<mix>*.yaml`, `allocation_{balanced,income,growth}.yaml` | portfolio-builder (Jack) | all of the above, `check_<mix>.yaml`, the `./pb portfolio solve` output |
+| `idea_challenge.md`, `build_brief.md`, `blueprint.md` | portfolio-builder (Jack) | all of the above, the investor's answers, `builder_notes.md`, `check_<mix>.yaml` |
+| `builder_notes.md`, `solve_<mix>*.yaml`, `allocation_{balanced,income,growth}.yaml` | mix-builder (Jack, at the solver) | `build_brief.md`, `fit.md`, `verdicts.md`, `scenarios.md`, `check_<mix>.yaml`, the `./pb portfolio solve` output |
 | `stress.md` | stress-tester (Nassim) | `allocation_<mix>.yaml`, `check_<mix>.yaml`, `stress_dividend_<mix>.yaml`, `check_stress_<mix>.yaml`, `verdicts.md`, `fit.md`, `scenarios.md`, `data/portfolio/*.yaml` |
 | `screen_notes.md` | screen-analyst (Joel) | `data/screen/*.yaml` |
 | `news_macro_<date>_final.md` | news-macro-analyst, scope: final mix | as `news_macro_<date>.md`, plus `allocation_final.yaml` and the run's `verdicts.md` |
