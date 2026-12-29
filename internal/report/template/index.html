@@ -29,6 +29,7 @@
   --ok: #7bc67e; --ok-soft: #1c3320; --warn: #e3a845; --warn-soft: #3a2c12; --bad: #f2766b; --bad-soft: #3e1d1a; --hl: #2f2a14;
   color-scheme: dark;
 }
+[hidden] { display: none !important; }
 * { box-sizing: border-box; }
 body { background: var(--paper); color: var(--ink); font-family: var(--f-body); font-size: var(--t-md); line-height: 1.5;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 48px; }
@@ -211,6 +212,10 @@ th.g1, td.g1 { border-left: 1px solid var(--rule-2); }
 
 /* tables */
 .tscroll { overflow-x: auto; min-width: 0; }
+/* A long table scrolls in its own box under its header; freezeHeads sets a second header row's top. */
+.tscroll:has(> table) { max-height: 78vh; overflow: auto; }
+.tscroll > table > thead th { position: sticky; top: 0; z-index: 5; background: var(--sheet); }
+@media print { .tscroll:has(> table) { max-height: none; overflow: visible; } }
 table { border-collapse: collapse; width: 100%; font-size: var(--t-sm); }
 th, td { padding: 6px 10px; border-bottom: 1px solid var(--rule-2); text-align: left; vertical-align: top; }
 th { font-family: var(--f-display); font-stretch: 92%; font-weight: 650; font-size: var(--t-xs); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); border-bottom-color: var(--rule); white-space: nowrap; }
@@ -281,8 +286,8 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
   <!-- SCREEN -->
   <section class="sec" id="view-screen" aria-labelledby="h-screen" hidden>
     <div class="sec-head">
-      <h2 id="h-screen">Screen: pick <span class="pick-range">25 to 35</span> stocks and the funds</h2>
-      <p>The screen analyst's candidates, ranked by your strategy's groups. Tick <span class="pick-range">25 to 35</span> stocks and the funds you want researched, then save (or download the picks where saving is unavailable). The run reads your picks back as the watchlist.</p>
+      <h2 id="h-screen">Screen: pick <span class="pick-range">25 to 35</span> stocks and <span class="fund-range">any number of</span> funds for the watchlist</h2>
+      <p>The screen analyst's candidates, ranked by your strategy's groups. Tick <span class="pick-range">25 to 35</span> stocks and <span class="fund-range">any number of</span> funds for the watchlist, then save (or download the picks where saving is unavailable). The ranges are your strategy's watchlist_stocks and watchlist_funds.</p>
     </div>
     <div class="panel" id="screen-stocks"></div>
     <div class="panel" id="screen-funds"></div>
@@ -541,15 +546,22 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
 
   // ---------- SCREEN ----------
   var picks = { stocks: new Set(), funds: new Set() }, picksDirty = false, saving = false;
-  // Gate sizes: the strategy's watchlist_stocks and final_names (pb packs run_sizes), else 25-35 and 10-15.
+  // Gate sizes: the strategy's watchlist_stocks, watchlist_funds and final_names (pb packs run_sizes), else
+  // 25-35 stocks, any number of funds and 10-15 names.
   function gateRange(r, lo, hi) { r = r || {}; return [isNum(r.min) ? r.min : (r.max != null ? 0 : lo), isNum(r.max) ? r.max : (r.min != null ? Infinity : hi)]; }
-  function rangeText(lo, hi) { return hi === Infinity ? "at least " + lo : lo ? lo + " to " + hi : "up to " + hi; }
+  function rangeText(lo, hi) { return hi === Infinity ? (lo ? "at least " + lo : "any number of") : lo === hi ? String(lo) : lo ? lo + " to " + hi : "up to " + hi; }
   var STRAT0 = PACK.strategy || {};
-  var PICKR = gateRange(STRAT0.watchlist_stocks, 25, 35), FINALR = gateRange(STRAT0.final_names, 10, 15);
-  var MINPICK = PICKR[0], MAXPICK = PICKR[1]; // gate 1: 25 to 35 stocks unless watchlist_stocks says otherwise
+  var PICKR = gateRange(STRAT0.watchlist_stocks, 25, 35);
+  var FUNDPICKR = gateRange(STRAT0.watchlist_funds, 0, Infinity);
+  var MINPICK = PICKR[0], MAXPICK = PICKR[1];
+  var MINFUNDPICK = FUNDPICKR[0], MAXFUNDPICK = FUNDPICKR[1];
+  var FINALR = gateRange(STRAT0.final_names, 10, 15);
   document.querySelectorAll(".pick-range").forEach(function (e) { e.textContent = rangeText(MINPICK, MAXPICK); });
+  document.querySelectorAll(".fund-range").forEach(function (e) { e.textContent = rangeText(MINFUNDPICK, MAXFUNDPICK); });
   document.querySelectorAll(".final-range").forEach(function (e) { e.textContent = rangeText(FINALR[0], FINALR[1]); });
-  var sState = { key: "rank", dir: 1, q: "", group: "", ccy: "", country: "", minY: "", hideFlag: false, stage: "" };
+  var sState = { key: "rank", dir: 1, q: "", group: "", ccy: "", country: "", minY: "", hideFlag: false, stage: "", tag: "" };
+  // A two-stage screen opens on its shortlist; the Stage filter shows the rest.
+  if (rowsOf("stocks").concat(rowsOf("funds")).some(function (r) { return r.stage === 2; })) sState.stage = "2";
   var fState = { key: "rank", dir: 1 };
   // A two-stage screen (pb screen deep): stage-1 rows carry the broker's screener figures only.
   var S1 = "stage 1: broker data only";
@@ -583,17 +595,36 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
     });
     return out;
   }
+  // Columns marked opt show only when a row of the screen has the figure. RATIOS heads the research connector's.
+  var RATIOS = (rowsOf("stocks").filter(function (r) { return get(r, "broker_ratios.provider"); })[0] || { broker_ratios: { provider: "Key ratios" } }).broker_ratios.provider;
+  function filled(cols, rows) {
+    return cols.filter(function (c) { return !c.opt || rows.some(function (r) { var v = get(r, c.k); return Array.isArray(v) ? v.length : v != null; }); });
+  }
   var SC = [
-    { k: "rank", l: "#", n: 1 }, { k: "ticker", l: "Ticker" }, { k: "name", l: "Name" }, { k: "sector", l: "Sector" },
+    { k: "rank", l: "#", n: 1 }, { k: "ticker", l: "Ticker" }, { k: "name", l: "Name", html: function (r) { return boldName(r, r.name); } }, { k: "sector", l: "Sector" },
     { k: "industry", l: "Industry", html: function (r) { return r.industry ? esc(r.industry) : r.stage === 1 ? s1Span() : naSpan("run pb screen enrich"); } },
+    { k: "tags", l: "Tags", opt: 1, html: function (r) { return tagCell(r); } },
     { k: "withholding.rate_pct", l: "Country · tax", tax: 1 }, { k: "group", l: "Group", html: function (r) { return esc(r.group || "") + specialChip(get(r, "returns.special_dividends")); } },
-    { g: "Yield", k: "yield_pct", l: "Gross", n: 1, p: 1, dp: 2 }, { g: "Yield", k: "net_yield_pct", l: "Net", n: 1, p: 1, dp: 2 }
+    { g: "Yield", k: "yield_pct", l: "Gross", n: 1, p: 1, dp: 2 }, { g: "Yield", k: "net_yield_pct", l: "Net", n: 1, p: 1, dp: 2 },
+    { g: "Screener", k: "pe", l: "P/E", n: 1, html: function (r) { return isNum(r.pe) ? f(r.pe, 1) : '<span class="na">–</span>'; } },
+    { g: "Screener", k: "market_cap_usd_m", l: "Mcap $m", n: 1, html: function (r) { return isNum(r.market_cap_usd_m) ? "$" + money(r.market_cap_usd_m) + "m" : '<span class="na">–</span>'; } },
+    { g: "Screener", k: "growth_3y_pct", l: "Div g 3y", n: 1, p: 1, dp: 2, opt: 1, fallback: 1 },
+    { g: "Screener", k: "growth_10y_pct", l: "Div g 10y", n: 1, p: 1, dp: 2, opt: 1, fallback: 1 },
+    { k: "currencies", l: "Ccy lines", opt: 1, html: function (r) { return ccyLines(r); } },
+    { g: RATIOS, k: "broker_ratios.pe", l: "P/E", n: 1, opt: 1, html: ratioCell("pe", 1) },
+    { g: RATIOS, k: "broker_ratios.payout_pct", l: "Payout", n: 1, opt: 1, html: ratioCell("payout_pct", 1) },
+    { g: RATIOS, k: "broker_ratios.fcf_margin_pct", l: "FCF/Rev", n: 1, opt: 1, html: ratioCell("fcf_margin_pct", 1) },
+    { g: RATIOS, k: "broker_ratios.net_margin_pct", l: "Net margin", n: 1, opt: 1, html: ratioCell("net_margin_pct", 1) },
+    { g: RATIOS, k: "broker_ratios.roe_pct", l: "ROE", n: 1, opt: 1, html: ratioCell("roe_pct", 1) },
+    { g: RATIOS, k: "broker_ratios.debt_equity_pct", l: "Debt/Eq", n: 1, opt: 1, html: ratioCell("debt_equity_pct", 1) },
+    { g: RATIOS, k: "broker_ratios.ev_fcf", l: "EV/FCF", n: 1, opt: 1, html: ratioCell("ev_fcf", 1) },
+    { g: RATIOS, k: "broker_ratios.debt_fcf", l: "Debt/FCF", n: 1, opt: 1, html: ratioCell("debt_fcf", 2) }
   ].concat(retCols("returns", false), [
     { k: "payout_pct", l: "Payout", n: 1, p: 1, dp: 0 }, { k: "cap_band", l: "Cap" }, { k: "currency", l: "Ccy" }, { k: "reason", l: "Why" },
     { k: "stage", l: "Stage", n: 1, html: function (r) { return r.stage ? esc(r.stage) : "–"; } }, { k: "src", l: "Source", html: function (r) { return srcCell(r, false); } }
   ]);
   var FC = [{ k: "rank", l: "#", n: 1 }, { k: "ticker", l: "Ticker" }, { k: "name", l: "Name" }, { k: "withholding.rate_pct", l: "Domicile · tax", tax: 1, fund: 1 },
-    { k: "currency", l: "Ccy" }, { k: "class", l: "Class" }, { k: "bucket", l: "Bucket" },
+    { k: "currency", l: "Ccy" }, { k: "currencies", l: "Ccy lines", opt: 1, html: function (r) { return ccyLines(r); } }, { k: "class", l: "Class" }, { k: "bucket", l: "Bucket" },
     { k: "facts.ter_pct", l: "TER", n: 1, html: function (r) { return pcNA(get(r, "facts.ter_pct"), "no source", 2); } },
     { k: "facts.distribution_policy", l: "Policy", html: function (r) { return esc(policyOf(r)); } },
     { k: "facts.aum_millions", l: "AUM m", n: 1, html: function (r) { var v = get(r, "facts.aum_millions"); return isNum(v) ? money(v) : naSpan("no source"); } },
@@ -652,6 +683,41 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
     if (!list.length) return '<span class="muted xs">none over 0.5%</span>';
     return '<span class="small">' + list.map(function (x) { return '<span class="mono">' + esc(x.ticker) + "</span> " + pc(x.pct, 1); }).join(", ") + "</span>";
   }
+  // Tags on a row (screen.yaml): favorite, listed and theme:<slug> also set the ticker and name in bold.
+  function isTheme(t) { return String(t).indexOf("theme:") === 0; }
+  function themeName(t) { return t.slice(6).replace(/-/g, " "); }
+  function isBold(r) { return (r.tags || []).some(function (t) { return t === "favorite" || t === "listed" || isTheme(t); }); }
+  function boldName(r, v) { return isBold(r) ? "<b>" + esc(v) + "</b>" : esc(v); }
+  function tagCell(r) {
+    return (r.tags || []).map(function (t) {
+      return '<span class="chip ' + (t === "favorite" ? "pass" : t === "listed" ? "warn" : "info") + '">' + esc(isTheme(t) ? themeName(t) : t) + "</span>";
+    }).join(" ");
+  }
+  function ccyLines(r) {
+    var cs = r.currencies || [];
+    if (!cs.length) return '<span class="na">–</span>';
+    return esc(cs.join(" · ")) + (cs.length > 1 ? ' <span class="chip pass" title="' + esc(BROKER) + ' lists this name in more than one of your currencies">multi</span>' : "");
+  }
+  function ratioCell(k, dp) {
+    return function (r) {
+      var b = r.broker_ratios, v = b && b[k];
+      if (!isNum(v)) return '<span class="na">–</span>';
+      return '<span title="' + esc([b.source, b.as_of].filter(Boolean).join(", ")) + '">' + f(v, dp) + (/_pct$/.test(k) ? "%" : "") + "</span>";
+    };
+  }
+  // markNote explains the marks and optional columns this screen has; nothing without them.
+  function markNote(stocks) {
+    var tags = uniqTags(stocks), themes = tags.filter(isTheme).map(themeName), out = [];
+    if (tags.length) out.push("Bold: your favorites, the names on your own list" + (themes.length ? " and your themes (" + esc(themes.join(", ")) + ")" : "") + "; the Tags column shows every mark.");
+    if (stocks.some(function (r) { return (r.currencies || []).length; })) out.push('Ccy lines: those of your currencies ' + esc(BROKER) + ' lists the name in; <span class="chip pass">multi</span> marks more than one.');
+    if (stocks.some(function (r) { return r.broker_ratios; })) out.push(esc(RATIOS) + ": your research connector's key ratios, shown as it states them.");
+    return out.length ? '<div class="notice">' + out.join(" ") + "</div>" : "";
+  }
+  function uniqTags(rows) {
+    var s = {};
+    (rows || []).forEach(function (r) { (r.tags || []).forEach(function (t) { s[t] = 1; }); });
+    return Object.keys(s).sort();
+  }
   // whyNA finds the reason for an absent figure "<base>.<map>.<h>" in <base>.n_a.
   function whyNA(r, key) {
     var i = key.indexOf("."), base = key.slice(0, i), rest = key.slice(i + 1), blk = r[base];
@@ -687,7 +753,7 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
   function cell(r, c, i, cols) {
     var v = get(r, c.k), first = c.g && (!i || cols[i - 1].g !== c.g) ? " g1" : "";
     if (c.html) return "<td" + (c.n ? ' class="n"' : "") + ">" + c.html(r) + "</td>";
-    if (c.k === "ticker") return '<td class="tk">' + esc(v) + "</td>";
+    if (c.k === "ticker") return '<td class="tk">' + boldName(r, v) + "</td>";
     if (c.tax) return "<td>" + taxLabel(r.withholding, c.fund ? r.domicile : r.country, c.fund) + "</td>";
     if (c.k === "reason") return '<td class="reason">' + esc(v) + (r.flags && r.flags.length ? ' <span class="tag warn">' + esc(r.flags.join("; ")) + "</span>" : "") + "</td>";
     if (c.r && v == null && r.stage === 1 && !r[c.k.split(".")[0]]) return '<td class="n' + first + '" title="' + S1 + '"></td>';
@@ -707,12 +773,15 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
       $("#screen-stocks").innerHTML = '<div class="empty"><b>No screen for this run yet.</b><span>The screen analyst writes data/runs/' + esc(RUN) + '/screen.yaml; then the report is rebuilt and the candidates appear here.</span></div>';
       $("#screen-funds").hidden = true; return;
     }
+    var keep = screenScrollState();
     var stocks = sc.stocks || [], funds = sc.funds || [];
     stocks.forEach(function (r) { setYoC(r, screenYoCIn(r, D.scenario_base_price_cagr)); }); funds.forEach(function (r) { setYoC(r, fundYoCIn(r)); });
     var screenFoot = '<p class="small muted pad">Yield: the screener\'s, net after the broker\'s withholding. Growth and returns: compound per year from Eulerpool\'s prices and dividend ledger (pb ep returns); total return reinvests each dividend at its ex-month close, gross of withholding. Country · tax: the payer\'s country, its tier (S 0%, A under 15%, B 15–30%, C 30%+) and the rate the broker keeps (country and broker packs). "n/a" says why a figure is missing. In a two-stage screen (Stage column) a stage-1 row carries the broker\'s screener figures only: its Eulerpool figures are blank (stage 1: broker data only), never 0; a stage-1 pick gets them at the watchlist step. Source: where each figure came from (broker, eulerpool, or eulerpool carried from an earlier date).</p>';
     var n = picks.stocks.size, full = n >= MAXPICK, okN = n >= MINPICK && n <= MAXPICK;
+    var nf = picks.funds.size, fullF = nf >= MAXFUNDPICK, okF = nf >= MINFUNDPICK && nf <= MAXFUNDPICK, okAll = okN && okF;
     var rows = sortRows(stocks.filter(function (r) {
-      if (sState.q && (r.ticker + " " + r.name + " " + (r.sector || "")).toLowerCase().indexOf(sState.q.toLowerCase()) < 0) return false;
+      if (sState.q && (r.ticker + " " + r.name + " " + (r.sector || "") + " " + ((r.tags || []).join(" "))).toLowerCase().indexOf(sState.q.toLowerCase()) < 0) return false;
+      if (sState.tag && (r.tags || []).indexOf(sState.tag) < 0) return false;
       if (sState.group && r.group !== sState.group) return false;
       if (sState.ccy && r.currency !== sState.ccy) return false;
       if (sState.country && r.country !== sState.country) return false;
@@ -723,13 +792,17 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
       return true;
     }), sState);
     var status = savedPicks ? "Saved " + esc((savedPicks.saved_at || "").replace("T", " ").slice(0, 16)) + (picksDirty ? " · unsaved changes" : "") : (picksDirty ? "Not saved yet" : "Nothing saved yet");
+    // The screener's dividend growth stands in until a row has its returns block.
+    var hasReturns = stocks.some(function (r) { return r.returns; });
+    var cols = filled(SC, stocks).filter(function (c) { return !c.fallback || !hasReturns; }), fcols = filled(FC, funds);
     $("#screen-stocks").innerHTML =
-      '<div class="bar"><span class="counter' + (okN ? " full" : "") + '" id="pick-count">' + n + " stocks (" + rangeText(MINPICK, MAXPICK) + ')</span><span class="counter">' + picks.funds.size + ' funds</span>' +
+      '<div class="bar"><span class="counter' + (okN ? " full" : "") + '" id="pick-count">' + n + " stocks (" + rangeText(MINPICK, MAXPICK) + ')</span><span class="counter' + (okF ? " full" : "") + '" id="fund-count">' + nf + " funds (" + rangeText(MINFUNDPICK, MAXFUNDPICK) + ')</span>' +
       '<button class="btn primary" type="button" id="save-picks"' + (!db || saving || !picksDirty ? " disabled" : "") + ">" + (saving ? "Saving…" : "Save picks") + "</button>" +
       '<button class="btn" type="button" id="dl-picks"' + (n || picks.funds.size ? "" : " disabled") + '>Download my picks</button><button class="btn ghost" type="button" id="copy-picks"' + (n || picks.funds.size ? "" : " disabled") + ">Copy</button>" +
-      '<span class="state-line" id="pick-state">' + status + (!okN ? " · pick " + rangeText(MINPICK, MAXPICK) + " stocks before the run reads them" : "") + "</span></div>" +
+      '<span class="state-line" id="pick-state">' + status + (!okAll ? " · pick " + rangeText(MINPICK, MAXPICK) + " stocks and " + rangeText(MINFUNDPICK, MAXFUNDPICK) + " funds for the watchlist" : "") + "</span></div>" +
       '<div class="filters">' +
       '<div class="field"><label for="f-q">Search</label><input type="search" id="f-q" value="' + esc(sState.q) + '" placeholder="Ticker, name, sector"></div>' +
+      (uniqTags(stocks).length ? '<div class="field"><label for="f-tag">Tag</label><select id="f-tag">' + opts(uniqTags(stocks), sState.tag, "All tags") + "</select></div>" : "") +
       '<div class="field"><label for="f-group">Group</label><select id="f-group">' + opts(uniq(stocks, "group"), sState.group, "All groups") + "</select></div>" +
       '<div class="field"><label for="f-ccy">Currency</label><select id="f-ccy">' + opts(uniq(stocks, "currency"), sState.ccy, "All") + "</select></div>" +
       '<div class="field"><label for="f-country">Country</label><select id="f-country">' + opts(uniq(stocks, "country"), sState.country, "All") + "</select></div>" +
@@ -738,27 +811,49 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
       (stocks.concat(funds).some(function (r) { return r.stage; }) ? '<div class="field"><label for="f-stage">Stage</label><select id="f-stage"><option value="">Both stages</option><option value="2"' + (sState.stage === "2" ? " selected" : "") + '>Stage 2 (Eulerpool data)</option><option value="1"' + (sState.stage === "1" ? " selected" : "") + ">Stage 1 (broker data only)</option></select></div>" : "") +
       '<div class="field"><label for="f-flag">Flagged</label><select id="f-flag"><option value="">Show</option><option value="1"' + (sState.hideFlag ? " selected" : "") + ">Hide</option></select></div>" +
       '<span class="state-line">' + rows.length + " of " + stocks.length + " shown</span></div>" +
-      yocBar("s") + '<div class="tscroll"><table id="t-stocks">' + head(SC, sState, "s", "Pick") + "<tbody>" + rows.map(function (r) {
+      yocBar("s") + markNote(stocks) + '<div class="tscroll"><table id="t-stocks">' + head(cols, sState, "s", "Pick") + "<tbody>" + rows.map(function (r) {
         var on = picks.stocks.has(rowKey(r));
-        return '<tr class="' + (on ? "picked" : "") + '"><td><input type="checkbox" data-pick="stocks" value="' + esc(rowKey(r)) + '" aria-label="Pick ' + esc(r.ticker) + '"' + (on ? " checked" : "") + (!on && full ? " disabled" : "") + "></td>" + rowCells(r, SC) + "</tr>";
+        return '<tr class="' + (on ? "picked" : "") + '"><td><input type="checkbox" data-pick="stocks" value="' + esc(rowKey(r)) + '" aria-label="Pick ' + esc(r.ticker) + '"' + (on ? " checked" : "") + (!on && full ? " disabled" : "") + "></td>" + rowCells(r, cols) + "</tr>";
       }).join("") + "</tbody></table></div>" + screenFoot;
     var frows = sortRows(funds.filter(stageOK), fState);
     var fundFoot = '<p class="small muted pad">Fund yield comes from the broker\'s fund data (broker.yaml, after a connector sync); Eulerpool has no fund distributions, so a distributing fund shows "n/a no source" for total return and dividend growth until then, and an accumulating fund\'s total return is its price return. Price growth is read on the listing the vendor picked (Price series column), which may differ from the line the broker trades. Domicile · tax: a US fund is a US payer (at the packs\' US rate); an Irish or Luxembourg UCITS pays gross (S 0%). Broker: the broker\'s own fund figures (broker_facts, from the connector\'s saved fund data); its 5-year return is labelled with the basis the connector states and is never called a total return when the basis is unknown. A window before the fund\'s launch reads "launched &lt;date&gt;". A total return marked ≈ is the price CAGR plus the trailing yield (total_return_basis: price_plus_ttm_yield), shown only where the broker\'s distribution ledger covers the window.</p>';
     $("#screen-funds").hidden = false;
-    $("#screen-funds").innerHTML = '<div class="bar"><h3>Funds</h3><span class="state-line">Pick the funds separately: 1–3 per bucket (income, dividend growth, all cap, growth).</span></div>' +
-      (frows.length ? '<div class="tscroll"><table id="t-funds">' + head(FC, fState, "f", "Pick") + "<tbody>" + frows.map(function (r) {
+    $("#screen-funds").innerHTML = '<div class="bar"><h3>Funds</h3><span class="state-line">Pick ' + rangeText(MINFUNDPICK, MAXFUNDPICK) + ' funds for the watchlist: 1–3 per bucket (income, dividend growth, all cap, growth).</span></div>' +
+      (frows.length ? '<div class="tscroll"><table id="t-funds">' + head(fcols, fState, "f", "Pick") + "<tbody>" + frows.map(function (r) {
         var on = picks.funds.has(rowKey(r));
-        return '<tr class="' + (on ? "picked" : "") + '"><td><input type="checkbox" data-pick="funds" value="' + esc(rowKey(r)) + '" aria-label="Pick ' + esc(r.ticker) + '"' + (on ? " checked" : "") + "></td>" + rowCells(r, FC) + "</tr>";
+        return '<tr class="' + (on ? "picked" : "") + '"><td><input type="checkbox" data-pick="funds" value="' + esc(rowKey(r)) + '" aria-label="Pick ' + esc(r.ticker) + '"' + (on ? " checked" : "") + (!on && fullF ? " disabled" : "") + "></td>" + rowCells(r, fcols) + "</tr>";
       }).join("") + "</tbody></table></div>" + fundFoot : '<div class="empty">No fund candidates in this screen.</div>');
+    freezeHeads(); restoreScreenScroll(keep);
+  }
+  // Ticking a pick box re-renders the page: these two keep it and the two tables where they were.
+  function screenScrollState() {
+    var st = { y: window.scrollY || window.pageYOffset || 0 };
+    var es = document.querySelector("#screen-stocks .tscroll"); if (es) st.stocks = { top: es.scrollTop, left: es.scrollLeft };
+    var ef = document.querySelector("#screen-funds .tscroll"); if (ef) st.funds = { top: ef.scrollTop, left: ef.scrollLeft };
+    return st;
+  }
+  function restoreScreenScroll(st) {
+    if (!st) return;
+    var es = document.querySelector("#screen-stocks .tscroll"); if (es && st.stocks) { es.scrollTop = st.stocks.top; es.scrollLeft = st.stocks.left; }
+    var ef = document.querySelector("#screen-funds .tscroll"); if (ef && st.funds) { ef.scrollTop = st.funds.top; ef.scrollLeft = st.funds.left; }
+    window.scrollTo(0, st.y);
+  }
+  // freezeHeads puts the second row of a two-row table head under the first while the table scrolls. A hidden
+  // view has no heights, so show() runs it again.
+  function freezeHeads() {
+    document.querySelectorAll(".tscroll > table > thead > tr + tr").forEach(function (tr) {
+      var h = tr.previousElementSibling.getBoundingClientRect().height;
+      if (h) tr.querySelectorAll("th").forEach(function (th) { th.style.top = h + "px"; });
+    });
   }
   document.addEventListener("change", function (ev) {
     var t = ev.target;
     if (t.matches && t.matches("input[data-pick]")) {
       var set = picks[t.getAttribute("data-pick")];
-      if (t.checked) { if (t.getAttribute("data-pick") === "stocks" && set.size >= MAXPICK) { t.checked = false; return; } set.add(t.value); } else set.delete(t.value);
+      if (t.checked) { if (t.getAttribute("data-pick") === "stocks" && set.size >= MAXPICK) { t.checked = false; return; } if (t.getAttribute("data-pick") === "funds" && set.size >= MAXFUNDPICK) { t.checked = false; return; } set.add(t.value); } else set.delete(t.value);
       picksDirty = true; renderScreen(); return;
     }
-    var map = { "f-group": "group", "f-ccy": "ccy", "f-country": "country" };
+    var map = { "f-group": "group", "f-ccy": "ccy", "f-country": "country", "f-tag": "tag" };
     if (map[t.id]) { sState[map[t.id]] = t.value; renderScreen(); }
     if (t.id === "f-flag") { sState.hideFlag = t.value === "1"; renderScreen(); }
     if (t.id === "f-special") { sState.special = t.value === "1"; renderScreen(); }
@@ -1688,6 +1783,7 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
     var v = (location.hash || "").slice(1);
     if (VIEWS.indexOf(v) < 0) v = mixes.length ? "portfolio" : (D.names || []).length ? "watchlist" : "screen";
     VIEWS.forEach(function (k) { $("#view-" + k).hidden = k !== v; $("#nav-" + k).setAttribute("aria-pressed", String(k === v)); });
+    freezeHeads();
   }
   document.querySelectorAll("[data-view]").forEach(function (b) { b.addEventListener("click", function () { location.hash = b.getAttribute("data-view"); show(); }); });
   window.addEventListener("hashchange", show);

@@ -61,6 +61,7 @@ Edit `data/runs/<date>/screen.yaml` in place (keep its schema; `pb watchlist fro
 - **Funds, up to `screen_funds`**, covering the four buckets (Income, Dividend Growth, All Cap, Growth) and an ETF line in every income currency the stock list pays in (a currency in `stock_reinvest_currencies` is exempt). Correct the `bucket` guess where it is wrong.
 - **Renumber `rank`** 1..N in the order you recommend looking at them.
 - **`reason`: one line per row**, from the row's own figures and the strategy ("GOAT: 7.1% yield, 8% 3y growth, payout 60%; US, tier B"). No moat, no fair value, no verdict: those come later from humans and agents.
+- **Optional marks per row**, shown on the Screen page only when a row has them: `tags` (`favorite`, `listed` for a list the investor gave you, `theme:<slug>` for a theme they named, or a word of theirs; the first three set the name in bold and all can be filtered by), `currencies` (the investor's currencies the broker lists the name in) and, for stocks, `broker_ratios` (a research connector's key ratios as it states them: `provider`, `source`, `as_of`, `pe`, `payout_pct`, `fcf_margin_pct`, `net_margin_pct`, `roe_pct`, `debt_equity_pct`, `ev_fcf`, `debt_fcf`). Never fill one from memory.
 
 Then write `data/runs/<date>/screen_notes.md`, which the agents read as the investor's thesis per name (fill the per-name table after gate 1, for the names picked):
 ```

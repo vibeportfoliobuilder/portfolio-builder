@@ -67,6 +67,30 @@ type ScreenCandidate struct {
 	Returns     *returns.Figures   `yaml:"returns,omitempty" json:"returns,omitempty"`
 	// YoC is the net yield on cost after 5 and 10 years on one payment today (pb screen enrich, screen_yoc.go).
 	YoC *ScreenYoC `yaml:"yoc,omitempty" json:"yoc,omitempty"`
+	// Tags mark a row for the investor on the Screen page: favorite, listed (a list of theirs),
+	// theme:<slug>, or any word of their own. The first three also set the name in bold.
+	Tags []string `yaml:"tags,omitempty" json:"tags,omitempty"`
+	// Currencies are the investor's currencies the broker lists this company in.
+	Currencies []string `yaml:"currencies,omitempty" json:"currencies,omitempty"`
+	// BrokerRatios are a research connector's key ratios, shown beside the screener's figures.
+	BrokerRatios *ScreenRatios `yaml:"broker_ratios,omitempty" json:"broker_ratios,omitempty"`
+}
+
+// ScreenRatios is one stock's key ratios from a research connector. Provider heads its columns.
+type ScreenRatios struct {
+	Provider       string   `yaml:"provider,omitempty" json:"provider,omitempty"`
+	PE             *float64 `yaml:"pe,omitempty" json:"pe,omitempty"`
+	PayoutPct      *float64 `yaml:"payout_pct,omitempty" json:"payout_pct,omitempty"`
+	YieldPct       *float64 `yaml:"yield_pct,omitempty" json:"yield_pct,omitempty"`
+	FCFMarginPct   *float64 `yaml:"fcf_margin_pct,omitempty" json:"fcf_margin_pct,omitempty"`
+	NetMarginPct   *float64 `yaml:"net_margin_pct,omitempty" json:"net_margin_pct,omitempty"`
+	ROEPct         *float64 `yaml:"roe_pct,omitempty" json:"roe_pct,omitempty"`
+	DebtEquityPct  *float64 `yaml:"debt_equity_pct,omitempty" json:"debt_equity_pct,omitempty"`
+	EVFCF          *float64 `yaml:"ev_fcf,omitempty" json:"ev_fcf,omitempty"`
+	DebtFCF        *float64 `yaml:"debt_fcf,omitempty" json:"debt_fcf,omitempty"`
+	DivGrowth3yPct *float64 `yaml:"div_growth_3y_pct,omitempty" json:"div_growth_3y_pct,omitempty"`
+	AsOf           string   `yaml:"as_of,omitempty" json:"as_of,omitempty"`
+	Source         string   `yaml:"source,omitempty" json:"source,omitempty"`
 }
 
 // FundCandidate is one proposed fund. Bucket is a first guess from the name and class.
@@ -99,6 +123,9 @@ type FundCandidate struct {
 	YoC *ScreenYoC `yaml:"yoc,omitempty" json:"yoc,omitempty"`
 	// Favourites is computed by pb report build (the investor's names inside), never stored.
 	Favourites []Favourite `yaml:"-" json:"favourites"`
+	// Tags and Currencies are as on ScreenCandidate.
+	Tags       []string `yaml:"tags,omitempty" json:"tags,omitempty"`
+	Currencies []string `yaml:"currencies,omitempty" json:"currencies,omitempty"`
 }
 
 // FundFacts is one fund's facts and where each came from.
