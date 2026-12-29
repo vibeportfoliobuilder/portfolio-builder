@@ -26,11 +26,6 @@ import (
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/store"
 )
 
-// Mixes are the three allocations /portfolio-builder writes, plus the investor's final one.
-var reportMixes = []struct{ Key, Label string }{
-	{"balanced", "Balanced"}, {"income", "Income tilt"}, {"growth", "Growth tilt"}, {"final", "Final"},
-}
-
 // agentFiles are the run files whose per-ticker sections the Watchlist page shows, in run order.
 var agentFiles = []struct{ Key, Label, Glob string }{
 	{"screen_notes", "Screen notes (Joel)", "screen_notes.md"},
@@ -115,8 +110,10 @@ func reportCmd(e *env) *cobra.Command {
 		Short: "Gather data/ and the run's files into data/report/index.html",
 		Long: `Reads data/watchlist.yaml and each name's files (derived, financial_data, human_view, broker,
 edgar), data/macro.yaml, the run's screen.yaml, every agent file (split into per-ticker sections at
-"## <TICKER>" headings), allocation_{balanced,income,growth,final}.yaml (each checked like pb portfolio
-check) and stress.md (split per mix), and writes one self-contained page with the data embedded.
+"## <TICKER>" headings), allocation_{balanced,income,growth,final}.yaml and any candidate
+mix the run's mixes.yaml lists ("mixes: [{key, label, file}]", file relative to the run folder), each
+checked like pb portfolio check, and stress.md (split per mix), and writes one self-contained page
+with the data embedded.
 It also records each watchlist name's price, dividend, safety and human view in the run folder's
 review_baseline.yaml, the "then" of a later pb run review.
 Publish it with the Artifact tool; the URL is kept in data/report/artifact_url.txt.
@@ -314,16 +311,17 @@ func (e *env) reportDoc(run string) (*reportDoc, error) {
 		doc.Macro = m
 	}
 	// Mixes, each checked here exactly as pb portfolio check would, so the page shows pb's numbers.
+	mixes, err := e.runMixes(run)
+	if err != nil {
+		return nil, err
+	}
 	stressIntro, stress := "", map[string]string{}
 	if b, err := os.ReadFile(e.path("runs", run, "stress.md")); err == nil {
 		var parts map[string]string
 		stressIntro, parts = splitSections(string(b))
 		for head, body := range parts {
-			h := strings.ToLower(head)
-			for _, m := range reportMixes {
-				if strings.Contains(h, m.Key) {
-					stress[m.Key] = body
-				}
+			if k := mixOfHeading(mixes, head); k != "" {
+				stress[k] = body
 			}
 		}
 	}
@@ -331,8 +329,8 @@ func (e *env) reportDoc(run string) (*reportDoc, error) {
 	if b, err := os.ReadFile(e.path("runs", run, "blueprint.md")); err == nil {
 		doc.Blueprint = string(b)
 	}
-	for _, m := range reportMixes {
-		p := e.path("runs", run, "allocation_"+m.Key+".yaml")
+	for _, m := range mixes {
+		p := e.path("runs", run, filepath.FromSlash(m.File))
 		b, err := os.ReadFile(p)
 		if err != nil {
 			continue
@@ -343,7 +341,7 @@ func (e *env) reportDoc(run string) (*reportDoc, error) {
 		}
 		filled, r := e.checkAllocation(a)
 		withWithholding(&filled, r)
-		doc.Mixes = append(doc.Mixes, reportMix{Key: m.Key, Label: m.Label, File: filepath.Base(p), Allocation: filled, Check: r, Stress: stress[m.Key]})
+		doc.Mixes = append(doc.Mixes, reportMix{Key: m.Key, Label: m.Label, File: m.File, Allocation: filled, Check: r, Stress: stress[m.Key]})
 	}
 	if len(doc.Mixes) == 0 {
 		doc.Notes = append(doc.Notes, "no allocation_<mix>.yaml in this run yet")

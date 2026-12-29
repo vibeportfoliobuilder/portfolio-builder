@@ -11,6 +11,7 @@ import (
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/pack"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -109,8 +110,11 @@ func (e *env) finalAllocation(f FinalDoc, run string) (rules.Allocation, []strin
 	var src rules.Allocation
 	srcFile := ""
 	if f.Mix != "" && f.Mix != "saved" {
-		if ok, _ := e.readYAML(&src, "runs", run, "allocation_"+f.Mix+".yaml"); ok {
-			srcFile = "allocation_" + f.Mix + ".yaml"
+		mixes, _ := e.runMixes(run) // a bad mixes.yaml stops the report; here its mix is only not found
+		if i := slices.IndexFunc(mixes, func(m runMix) bool { return m.Key == f.Mix }); i >= 0 {
+			if ok, _ := e.readYAML(&src, "runs", run, filepath.FromSlash(mixes[i].File)); ok {
+				srcFile = mixes[i].File
+			}
 		}
 	}
 	cp := src
