@@ -500,8 +500,9 @@ func pickSections(md, name string, tickers []string, summary bool, prefixes []st
 	if summary {
 		found := false
 		for k, h := range hs {
-			// A joined file (pb run join) keeps each batch's summary as "#### Summary (<part>.md)".
-			if h.Level == 2 && strings.EqualFold(h.Text, "Summary") || h.Level == 4 && isJoinedHead(h.Text, "Summary") {
+			// A joined file (pb run join) keeps each batch's summary as "#### Summary (<part>.md)"; two merged
+			// reviews (pb run merge) of joined batches keep it one level lower.
+			if h.Level == 2 && strings.EqualFold(h.Text, "Summary") || h.Level >= 4 && isJoinedHead(h.Text, "Summary") {
 				add(k)
 				found = true
 			}
@@ -513,7 +514,7 @@ func pickSections(md, name string, tickers []string, summary bool, prefixes []st
 	if len(prefixes) > 0 {
 		var sel []int
 		for k, h := range hs {
-			if h.Level < 2 || h.Level > 4 {
+			if h.Level < 2 || h.Level > 4 && !strings.HasSuffix(h.Text, ".md)") {
 				continue
 			}
 			for _, p := range prefixes {

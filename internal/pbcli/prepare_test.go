@@ -121,8 +121,8 @@ func TestRunPrepareSizeCap(t *testing.T) {
 		t.Errorf("series not cut:\n%s", first)
 	}
 	full := readStr(t, filepath.Join("testdata", "prepare", "golden", "moat-reviewer.md"))
-	if !strings.Contains(full, "commentary[title=Economic Moat].text: text at 1200 of") {
-		t.Errorf("long commentary not cut in the moat file")
+	if strings.Contains(full, "commentary[title=Economic Moat].text: text at") {
+		t.Errorf("the moat argument is cut in the moat file")
 	}
 }
 

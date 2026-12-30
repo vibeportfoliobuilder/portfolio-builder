@@ -46,10 +46,17 @@ commentary[title=Economic Moat].text:
   moat rests on made-up switching costs in its invented test market. Testco's moat
   rests on made-up switching costs in its invented test market. Testco's moat rests
   on made-up switching costs in its invented test market. Testco's moat rests on made-up
-  switching costs in its invent …[cut]
+  switching costs in its invented test market. Testco's moat rests on made-up switching
+  costs in its invented test market. Testco's moat rests on made-up switching costs
+  in its invented test market. Testco's moat rests on made-up switching costs in its
+  invented test market. Testco's moat rests on made-up switching costs in its invented
+  test market. Testco's moat rests on made-up switching costs in its invented test
+  market. Testco's moat rests on made-up switching costs in its invented test market.
+  Testco's moat rests on made-up switching costs in its invented test market. Testco's
+  moat rests on made-up switching costs in its invented test market. Testco's moat
+  rests on made-up switching costs in its invented test market.
 ```
 - DATA UNAVAILABLE (not in stocks/TSTA/human_view.yaml): moat_trend_note
-- Cut: commentary[title=Economic Moat].text: text at 1200 of 1899 characters; the rest: `./pb get TSTA human_view.yaml 'commentary[title=Economic Moat].text'`
 
 ### pb facts TSTA --md
 

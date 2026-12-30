@@ -127,7 +127,13 @@ working. A count or figure where 0 is real is written whenever its block is pres
   writes `derived.yaml: sources: {field: {source, kind, by, provider, as_of, years, from, to,
   needs_look, sources_disagree}}` (fields `dividend_history`, `fcf_payout_pct`, `ocf_payout_pct`,
   `debt_to_fcf`) and `--md` a Sources column, only when a name has a source besides
-  `financial_data.yaml` (Eulerpool-only output is unchanged); `pb facts` names `merged_from`;
+  `financial_data.yaml` (Eulerpool-only output is unchanged); `pb facts` names `merged_from`
+  (the first source, whose rows it prints), fills a figure or a year that source lacks from the next
+  one in the same currency (`filled: {field: path}` per row; cash and debt from the SEC last, whose tag
+  lacks short-term investments) and prints every amount in millions; a stored 0 for a statement figure
+  is a missing one. Its `gates` each take one source and one currency for the latest fiscal year and
+  carry `result`: `PASS`, `FAIL`, `DISPUTED` (another source would change it), `NOT APPLICABLE` (a bank
+  or insurer, on the cash flow and debt tests) or `DATA UNAVAILABLE`.
   `pb get <T> --merged … --source` reads the merged view; `pb ep returns` computes a name from its
   connector closes and ledger when they cover ten years (a `--screen` row too). Commands reuse `env.MonthlyCloses` and
   `env.DividendLedger`. `pb ep fetch --gaps-only` runs the merge offline and asks only for the
@@ -139,7 +145,9 @@ working. A count or figure where 0 is real is written whenever its block is pres
   millions of the row's `currency` (`dps` per share, `dps_currency` when it is declared in another,
   `shares` in millions), and `tags: {field: [{tag, taxonomy, unit, from, to, periods}]}`. Each field
   has one tag list in `edgar.StatementFields` (us-gaap, then ifrs-full for a 20-F or 40-F filer); per
-  period the first tag present wins and a later filing's restatement replaces the value; `fcf` and
+  period the first tag present wins and a later filing's restatement replaces the value;
+  `fiscal_year` is the year of `period_end` less ten days, never the filing's own `fy`, and is read
+  that way from older files too; the merge leaves out an annual row that ends inside a fiscal year. `fcf` and
   `net_debt` are computed from their parts. A filer without XBRL facts (`edgar.ErrNoXBRLFacts`) gets
   file with no rows and a `gaps:` line.
 - `edgar_insiders.yaml` (written by `pb edgar --insiders`): `trades[]` (`insider`, `role`, `date`,
@@ -235,7 +243,9 @@ working. A count or figure where 0 is real is written whenever its block is pres
   its own figures from the row with the template's `projectYoC`.
 - `data/config.yaml: run:` (`pack.LoadRun`, printed by `pb packs`): `batch_size` (names per agent call),
   `parallel_batches` (1, N or `max`), `ask_before` (`subagent`, `agent` or `none`); unset keeps the
-  behaviour from before the block. `pb run prepare` writes `data/runs/<date>/prepared/<agent>[_partN].md`;
+  behaviour from before the block. `pb run prepare` writes `data/runs/<date>/prepared/<agent>[_partN].md`,
+  within the agent's own limits (`prepRecipes`), and lists what it cut or left out, with the command
+  that prints it, under "Not included" at the top;
   `pb run join` also merges `scenario_inputs_part<N>.yaml` into `scenario_inputs.yaml`.
 
 ## Code rules

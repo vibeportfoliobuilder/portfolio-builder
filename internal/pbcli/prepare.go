@@ -25,14 +25,20 @@ import (
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/store"
 )
 
-// The size limits that keep a prepared file compact: a text value, a list, a run-file section and,
-// by default, one name's blocks together. What is cut names the command that prints the rest.
-const (
-	prepTextCap    = 1200
-	prepListCap    = 24
-	prepSectionCap = 3000
-	prepNameCap    = 12000
-)
+// prepLimits keeps a prepared file compact, in characters: a text value, a list's items, one review of
+// a run file's section (a shared summary gets twice that), and one name's blocks together. They are a
+// guard set above what a usual name needs; whatever they cut is listed at the top of the file.
+type prepLimits struct{ Text, List, Section, Name int }
+
+// reviewParts are the parts of an upstream file a later agent weighs, taken from each review where the
+// file holds two (pb run merge); its result lines, before the first part, always come along. A single
+// review is read whole.
+var reviewParts = map[string][]string{
+	"moat_review.md": {"What it means for the dividend", "What would change my mind"},
+	"ceo_review.md":  {"Capital allocation", "Red flags", "What would change my mind"},
+	"scenarios.md":   {"Price and income paths", "Attractiveness check", "Probabilities and confidence"},
+	"news_macro*.md": {"Serious issues", "Temporary pain", "Thesis check"},
+}
 
 // The kinds of block a recipe holds.
 const (
@@ -72,6 +78,7 @@ type prepShared struct {
 type prepRecipe struct {
 	Agent      string
 	StocksOnly bool // funds have nothing to test: listed once as out of scope
+	Limits     prepLimits
 	Shared     []prepShared
 	Stock, ETF []prepBlock
 }
@@ -92,7 +99,7 @@ var etfFundBlocks = []prepBlock{
 // prepRecipes holds one recipe per analyst (the agents' Inputs sections, .claude/agents/*.md).
 // The stress tester works on the mixes and gets none.
 var prepRecipes = map[string]prepRecipe{
-	"moat-reviewer": {Agent: "moat-reviewer", StocksOnly: true,
+	"moat-reviewer": {Agent: "moat-reviewer", StocksOnly: true, Limits: prepLimits{Text: 6000, List: 24, Section: 6000, Name: 30000},
 		Stock: []prepBlock{
 			{Kind: pbFields, File: "human_view.yaml", Fields: []string{"as_of", "source", "covered", "rating", "moat", "moat_trend", "moat_trend_note", "uncertainty",
 				"fair_value", "fair_value_currency", "fair_value_as_of", "capital_allocation", "bull_case", "bear_case", "commentary.*.title", "commentary.*.date",
@@ -105,7 +112,7 @@ var prepRecipes = map[string]prepRecipe{
 			{Kind: pbFields, File: "edgar.yaml", Fields: []string{"filings[form=10-K].filed", "filings[form=10-K].url"}},
 			{Kind: pbNotes, File: "screen_notes.md"},
 		}},
-	"ceo-filter": {Agent: "ceo-filter", StocksOnly: true,
+	"ceo-filter": {Agent: "ceo-filter", StocksOnly: true, Limits: prepLimits{Text: 6000, List: 24, Section: 6000, Name: 30000},
 		Shared: []prepShared{{Kind: "summary", File: "moat_review.md"}},
 		Stock: []prepBlock{
 			{Kind: pbEdgar},
@@ -119,7 +126,7 @@ var prepRecipes = map[string]prepRecipe{
 			{Kind: pbMgmtNews},
 			{Kind: pbNotes, File: "screen_notes.md"},
 		}},
-	"scenario-analyst": {Agent: "scenario-analyst",
+	"scenario-analyst": {Agent: "scenario-analyst", Limits: prepLimits{Text: 3000, List: 24, Section: 6000, Name: 40000},
 		Shared: []prepShared{
 			{Kind: "strategy", Keys: []string{"max_payout_pct", "max_reit_payout_pct", "price_growth_pct", "projection_growth_haircut", "projection_growth_cap_pct"}},
 			{Kind: "fields", File: "macro.yaml", Fields: []string{"as_of", "us_rates", "policy_rates", "cpi", "fx", "country_risk", "data_gaps"}},
@@ -146,7 +153,7 @@ var prepRecipes = map[string]prepRecipe{
 		},
 		ETF: etfFundBlocks,
 	},
-	"news-macro-analyst": {Agent: "news-macro-analyst",
+	"news-macro-analyst": {Agent: "news-macro-analyst", Limits: prepLimits{Text: 3000, List: 24, Section: 6000, Name: 30000},
 		Shared: []prepShared{
 			{Kind: "fields", File: "macro.yaml", Fields: []string{"as_of", "policy_rates", "us_rates", "fx", "cpi", "calendar", "country_risk", "data_gaps"}},
 		},
@@ -167,7 +174,7 @@ var prepRecipes = map[string]prepRecipe{
 			{Kind: pbSection, File: "verdicts.md", Sub: "What would change", Prev: true},
 		},
 	},
-	"committee-chair": {Agent: "committee-chair",
+	"committee-chair": {Agent: "committee-chair", Limits: prepLimits{Text: 3000, List: 24, Section: 8000, Name: 40000},
 		Shared: append([]prepShared{{Kind: "strategy"}}, upstreamSummaries...),
 		Stock: []prepBlock{
 			{Kind: pbFields, File: "derived.yaml", Fields: []string{"rules.group", "rules.groups", "rules.group_notes", "rules.cap_band", "rules.withholding", "rules.net_yield_pct",
@@ -182,7 +189,7 @@ var prepRecipes = map[string]prepRecipe{
 		},
 		ETF: append(slices.Clone(etfFundBlocks), prepBlock{Kind: pbSection, File: "scenarios.md"}, prepBlock{Kind: pbSection, File: "news_macro*.md"}, prepBlock{Kind: pbNotes, File: "screen_notes.md"}),
 	},
-	"portfolio-strategist": {Agent: "portfolio-strategist",
+	"portfolio-strategist": {Agent: "portfolio-strategist", Limits: prepLimits{Text: 3000, List: 24, Section: 8000, Name: 40000},
 		Shared: append([]prepShared{{Kind: "strategy"}, {Kind: "summary", File: "verdicts.md", Heading: "Verdict table"},
 			{Kind: "fields", File: "macro.yaml", Fields: []string{"as_of", "fx", "data_gaps"}}}, upstreamSummaries...),
 		Stock: []prepBlock{
@@ -239,10 +246,12 @@ tester work on the mixes and get no pack.
                         its sections of verdicts.md, scenarios.md and news_macro_<date>.md
 Rule 1 holds inside the file: every block names the file and field, or the command, it was read from
 (cite that, never the prepared file), and a missing file, field or section is a DATA UNAVAILABLE line.
-Names come in watchlist order (--tickers picks some; default every name). Text over 1,200 characters,
-lists over 24 items and run-file sections over 3,000 characters are cut, and a name's blocks stop at
---max-chars (default 12,000): each cut names the command that prints the rest. A run file written in
-batches is read as pb run join would join it. Read-only on data/ apart from the one output file; no
+Names come in watchlist order (--tickers picks some; default every name). A summary keeps the rows of
+the file's own names. Where an upstream file holds two reviews (pb run merge), each name gets both, each
+with its result lines and the parts a later agent weighs; a single review comes whole.
+Each agent has its own limits for a text, a list, a review and one name's blocks (--max-chars for the
+last). Whatever is cut or left out is listed under "Not included" at the top of the file, with the
+command that prints it. A run file written in batches is read as pb run join would join it. Read-only on data/ apart from the one output file; no
 network.
 Examples:
   pb run prepare --run <date> --agent scenario-analyst --tickers KO,O,VHYL --part 2
@@ -282,7 +291,10 @@ Examples:
 			if len(items) == 0 {
 				return fmt.Errorf("no names: data/watchlist.yaml is empty or --tickers matched none")
 			}
-			p := &preparer{e: e, run: run, recipe: r, items: items, all: w.Items, part: part, nameCap: maxChars, tickerArg: tickers}
+			if maxChars > 0 {
+				r.Limits.Name = maxChars
+			}
+			p := &preparer{e: e, run: run, recipe: r, items: items, all: w.Items, part: part, maxChars: maxChars, tickerArg: tickers}
 			md := p.render()
 			base := name
 			if part > 0 {
@@ -304,7 +316,7 @@ Examples:
 	c.Flags().StringVar(&agent, "agent", "", "the agent the file is for (moat-reviewer, ceo-filter, scenario-analyst, news-macro-analyst, committee-chair, portfolio-strategist)")
 	c.Flags().StringVar(&tickers, "tickers", "", "the batch's names, comma-separated (default: every watchlist name)")
 	c.Flags().IntVar(&part, "part", 0, "the batch number N: writes <agent>_part<N>.md")
-	c.Flags().IntVar(&maxChars, "max-chars", prepNameCap, "the most characters one name's blocks may take; later blocks become pointers")
+	c.Flags().IntVar(&maxChars, "max-chars", 0, "the most characters one name's blocks may take (default: the agent's own limit); later blocks are listed as not included")
 	_ = c.MarkFlagRequired("agent")
 	return c
 }
@@ -317,9 +329,10 @@ type preparer struct {
 	items     []WatchItem
 	all       []WatchItem
 	part      int
-	nameCap   int
+	maxChars  int // --max-chars, 0 when not given
 	tickerArg string
 	cuts      int
+	left      []leftOut
 	files     map[string]prepRunFile
 }
 
@@ -337,8 +350,8 @@ func (p *preparer) render() string {
 		title += ", part " + strconv.Itoa(p.part)
 		cmdline += " --part " + strconv.Itoa(p.part)
 	}
-	if p.nameCap != prepNameCap {
-		cmdline += " --max-chars " + strconv.Itoa(p.nameCap)
+	if p.maxChars > 0 {
+		cmdline += " --max-chars " + strconv.Itoa(p.maxChars)
 	}
 	fmt.Fprintf(&b, "%s\n\nWritten by `%s`. Read this file first: it holds the routine reads of your Inputs section for these names, in watchlist order. "+
 		"Every block names the file and field, or the command, it was read from: cite that source, never this file. %s marks an input that is missing. "+
@@ -356,6 +369,8 @@ func (p *preparer) render() string {
 	if len(out) > 0 {
 		fmt.Fprintf(&b, "Out of scope (funds, nothing for this agent to test): %s\n", strings.Join(out, ", "))
 	}
+	top := b.String()
+	b.Reset()
 	if len(p.recipe.Shared) > 0 {
 		b.WriteString("\n## Shared inputs\n\n")
 		for _, s := range p.recipe.Shared {
@@ -368,10 +383,56 @@ func (p *preparer) render() string {
 		}
 		b.WriteString("\n" + p.name(it))
 	}
-	return strings.TrimRight(b.String(), "\n") + "\n"
+	return top + p.leftOutList() + strings.TrimRight(b.String(), "\n") + "\n"
 }
 
-// name renders one name's blocks within the size cap; the blocks past it become pointers.
+// leftOut is one thing the file does not hold: why, the name it belongs to ("" for a shared input) and
+// the command that prints it.
+type leftOut struct{ why, ticker, cmd string }
+
+var ofTotalRe = regexp.MustCompile(`(\d) of \d+`)
+
+// leftOutList is the list at the top of the file. The same thing left out for several names is one line.
+func (p *preparer) leftOutList() string {
+	if len(p.left) == 0 {
+		return ""
+	}
+	var keys []string
+	by := map[string][]leftOut{}
+	for _, l := range p.left {
+		k := ofTotalRe.ReplaceAllString(l.why, "$1") + ": " + l.cmd
+		if l.ticker != "" {
+			k = strings.Replace(k, " "+l.ticker, " <T>", 1)
+		}
+		if by[k] == nil {
+			keys = append(keys, k)
+		}
+		by[k] = append(by[k], l)
+	}
+	var b strings.Builder
+	b.WriteString("\n## Not included\n\n")
+	for _, k := range keys {
+		ls := by[k]
+		if len(ls) == 1 {
+			fmt.Fprintf(&b, "- %s: %s\n", ofTotalRe.ReplaceAllString(ls[0].why, "$1"), ls[0].cmd)
+			continue
+		}
+		var ts []string
+		for _, l := range ls {
+			if !slices.Contains(ts, l.ticker) {
+				ts = append(ts, l.ticker)
+			}
+		}
+		fmt.Fprintf(&b, "- %s for %s\n", k, strings.Join(ts, ", "))
+	}
+	return b.String()
+}
+
+func (p *preparer) leave(why, ticker, cmd string) {
+	p.left = append(p.left, leftOut{why, ticker, cmd})
+}
+
+// name renders one name's blocks within the size cap; the blocks past it are listed at the top.
 func (p *preparer) name(it WatchItem) string {
 	var b strings.Builder
 	head := "## " + it.Ticker
@@ -389,10 +450,12 @@ func (p *preparer) name(it WatchItem) string {
 	}
 	used := 0
 	for i, bl := range blocks {
+		n := len(p.left)
 		s := p.block(it, bl)
-		if i > 0 && used+len(s) > p.nameCap {
+		if i > 0 && used+len(s) > p.recipe.Limits.Name {
 			p.cuts++
-			fmt.Fprintf(&b, "- Not included (size cap of %d characters for one name): %s\n", p.nameCap, p.pointer(it, bl))
+			p.left = p.left[:n] // the whole block goes, not only its cuts
+			p.leave(fmt.Sprintf("Not included (size cap of %d characters for one name)", p.recipe.Limits.Name), it.Ticker, p.pointer(it, bl))
 			continue
 		}
 		used += len(s)
@@ -448,7 +511,7 @@ func (p *preparer) block(it WatchItem, bl prepBlock) string {
 	case pbFields:
 		rel := folder(it) + "/" + bl.File
 		cmd := "./pb get " + it.Ticker + " " + bl.File
-		return p.fields(rel, bl.Fields, cmd)
+		return p.fields(rel, bl.Fields, cmd, it.Ticker)
 	case pbFacts:
 		d := p.e.facts(it.Ticker, it.Kind, 5)
 		return "### pb facts " + it.Ticker + " --md\n\n" + demotePrepared(factsMarkdown(d)) + "\n"
@@ -472,7 +535,7 @@ func (p *preparer) block(it WatchItem, bl prepBlock) string {
 
 // fields prints the fields of one YAML file under data/ as a YAML block, in the recipe's order,
 // with one DATA UNAVAILABLE line per field the file lacks and one line per cut.
-func (p *preparer) fields(rel string, fields []string, cmd string) string {
+func (p *preparer) fields(rel string, fields []string, cmd, ticker string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "### %s (%s)\n\n", rel, cmd)
 	v, err := p.e.readUnder(rel)
@@ -488,9 +551,11 @@ func (p *preparer) fields(rel string, fields []string, cmd string) string {
 			missing = append(missing, f)
 			continue
 		}
-		x, cut := trimValue(x)
+		x, cut := trimValue(x, p.recipe.Limits)
 		for _, c := range cut {
-			cuts = append(cuts, fmt.Sprintf("%s: %s; the rest: `%s %s`", f, c, cmd, quoteFields([]string{f})))
+			rest := "`" + cmd + " " + quoteFields([]string{f}) + "`"
+			cuts = append(cuts, fmt.Sprintf("%s: %s; the rest: %s", f, c, rest))
+			p.leave("Cut ("+f+": "+c+")", ticker, rest)
 		}
 		var n yaml.Node
 		if err := n.Encode(x); err != nil {
@@ -536,9 +601,9 @@ func absent(x any) bool {
 	return false
 }
 
-// trimValue cuts long text to prepTextCap, lists to their first prepListCap items and maps keyed by
-// date (a price series) to their last prepListCap keys; each cut is described.
-func trimValue(x any) (any, []string) {
+// trimValue cuts long text, lists to their first items and maps keyed by date (a price series) to their
+// last keys, each to its limit; each cut is described.
+func trimValue(x any, lim prepLimits) (any, []string) {
 	var cuts []string
 	var walk func(v any) any
 	walk = func(v any) any {
@@ -550,15 +615,15 @@ func trimValue(x any) (any, []string) {
 			}
 			return y.Format(time.RFC3339)
 		case string:
-			if n := len([]rune(y)); n > prepTextCap {
-				cuts = append(cuts, fmt.Sprintf("text at %d of %d characters", prepTextCap, n))
-				return string([]rune(y)[:prepTextCap]) + " …[cut]"
+			if n := len([]rune(y)); n > lim.Text {
+				cuts = append(cuts, fmt.Sprintf("text at %d of %d characters", lim.Text, n))
+				return string([]rune(y)[:lim.Text]) + " …[cut]"
 			}
 		case []any:
-			out := make([]any, 0, min(len(y), prepListCap))
+			out := make([]any, 0, min(len(y), lim.List))
 			for i, el := range y {
-				if i == prepListCap {
-					cuts = append(cuts, fmt.Sprintf("the first %d of %d items", prepListCap, len(y)))
+				if i == lim.List {
+					cuts = append(cuts, fmt.Sprintf("the first %d of %d items", lim.List, len(y)))
 					break
 				}
 				out = append(out, walk(el))
@@ -570,9 +635,9 @@ func trimValue(x any) (any, []string) {
 				keys = append(keys, k)
 			}
 			sort.Strings(keys)
-			if len(keys) > prepListCap && dateKeys(keys) {
-				cuts = append(cuts, fmt.Sprintf("the last %d of %d dates", prepListCap, len(keys)))
-				keys = keys[len(keys)-prepListCap:]
+			if len(keys) > lim.List && dateKeys(keys) {
+				cuts = append(cuts, fmt.Sprintf("the last %d of %d dates", lim.List, len(keys)))
+				keys = keys[len(keys)-lim.List:]
 			}
 			out := make(map[string]any, len(keys))
 			for _, k := range keys {
@@ -740,6 +805,18 @@ func (p *preparer) section(it WatchItem, bl prepBlock) string {
 	if err != nil {
 		return fmt.Sprintf("%s\n\n- %s: %s has no \"## %s\" section\n\n", head, unavailable, f.name, it.Ticker)
 	}
+	if rs := splitReviews(sec); rs != nil {
+		parts, what := reviewParts[bl.File], "the parts this agent weighs"
+		if bl.Sub != "" {
+			parts, what = []string{bl.Sub}, "the \""+bl.Sub+"…\" block"
+		}
+		cmd := "./pb run section " + ptr + " " + it.Ticker
+		if bl.Sub == "" {
+			p.leave("Not included (only the parts this agent weighs, of each of two reviews)", it.Ticker, "`"+cmd+"`")
+		}
+		return fmt.Sprintf("### %s, section %s, %s of each review (pb run section %s %s)\n\n", f.name, it.Ticker, what, ptr, it.Ticker) +
+			p.reviews(rs, parts, bl.Sub != "", it.Ticker, cmd)
+	}
 	if bl.Sub != "" {
 		sub, err := pickSections(sec, f.name, nil, false, []string{bl.Sub})
 		if err != nil {
@@ -753,11 +830,98 @@ func (p *preparer) section(it WatchItem, bl prepBlock) string {
 	if first, rest, ok := strings.Cut(sec, "\n"); ok && strings.HasPrefix(first, "## ") {
 		sec = strings.TrimSpace(rest)
 	}
-	if n := len([]rune(sec)); n > prepSectionCap {
-		p.cuts++
-		sec = string([]rune(sec)[:prepSectionCap]) + fmt.Sprintf(" …[cut at %d of %d characters; the rest: `./pb run section %s %s`]", prepSectionCap, n, ptr, it.Ticker)
-	}
+	sec = p.cut(sec, p.recipe.Limits.Section, f.name, it.Ticker, "./pb run section "+ptr+" "+it.Ticker)
 	return head + "\n\n" + quoteBlock(sec) + "\n"
+}
+
+// cut keeps the first limit characters of a run-file text and notes the cut, there and at the top.
+func (p *preparer) cut(s string, limit int, what, ticker, cmd string) string {
+	r := []rune(s)
+	if len(r) <= limit {
+		return s
+	}
+	p.cuts++
+	p.leave(fmt.Sprintf("Cut (%s at %d of %d characters)", what, limit, len(r)), ticker, "`"+cmd+"`")
+	return string(r[:limit]) + fmt.Sprintf(" …[cut at %d of %d characters; the rest: `%s`]", limit, len(r), cmd)
+}
+
+var reviewHeadRe = regexp.MustCompile(`^### (Review \d+) \(.+\.md\)$`)
+
+// splitReviews cuts a name's section of a merged file (pb run merge) into its independent reviews, each
+// starting with its "### Review N (<file>)" line; nil when the section is one review.
+func splitReviews(sec string) []string {
+	var out []string
+	fence := false
+	for _, l := range strings.Split(sec, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "```") {
+			fence = !fence
+		}
+		if !fence && reviewHeadRe.MatchString(l) {
+			out = append(out, l)
+		} else if len(out) > 0 {
+			out[len(out)-1] += "\n" + l
+		}
+	}
+	return out
+}
+
+// partName is a part's heading without its remarks: "Capital allocation (and against …)", "Would change
+// my mind" and "Serious issues / Temporary pain" all hold the part they name.
+func partName(h string) string {
+	if i := strings.IndexAny(h, "—:("); i > 0 {
+		h = h[:i]
+	}
+	return strings.ToLower(strings.TrimSpace(h))
+}
+
+// reviews prints the wanted parts of each review, every one within the section limit, and names the
+// parts a review lacks. sub: only those parts, without the review's result lines.
+func (p *preparer) reviews(rs, parts []string, sub bool, ticker, cmd string) string {
+	var b strings.Builder
+	for _, r := range rs {
+		lines := strings.Split(r, "\n")
+		name := reviewHeadRe.FindStringSubmatch(lines[0])[1]
+		var hs []mdHeading
+		for _, h := range mdHeadings(lines) {
+			if h.Level == 4 {
+				hs = append(hs, h)
+			}
+		}
+		text, missing := r, []string(nil)
+		if len(hs) > 0 { // a review without parts (a fund, a missing name) is taken whole
+			keep := lines[0]
+			if !sub {
+				keep = strings.TrimSpace(strings.Join(lines[:hs[0].Line], "\n"))
+			}
+			taken := make([]bool, len(parts))
+			for i, h := range hs {
+				end, want := len(lines), false
+				if i+1 < len(hs) {
+					end = hs[i+1].Line
+				}
+				for j, part := range parts {
+					if strings.Contains(partName(h.Text), strings.TrimPrefix(partName(part), "what ")) {
+						want, taken[j] = true, true
+					}
+				}
+				if want {
+					keep += "\n" + strings.TrimSpace(strings.Join(lines[h.Line:end], "\n"))
+				}
+			}
+			for j, part := range parts {
+				if !taken[j] {
+					missing = append(missing, part)
+				}
+			}
+			text = keep
+		}
+		b.WriteString(quoteBlock(p.cut(strings.TrimSpace(text), p.recipe.Limits.Section, name, ticker, cmd)))
+		b.WriteString("\n")
+		if len(missing) > 0 {
+			fmt.Fprintf(&b, "- %s wrote no part: %s\n\n", name, strings.Join(missing, "; "))
+		}
+	}
+	return b.String()
 }
 
 // quoteBlock sets a quoted run-file text apart, so its headings never read as the prepared file's.
@@ -803,7 +967,7 @@ func (p *preparer) shared(s prepShared) string {
 	case "strategy":
 		return p.strategy(s.Keys)
 	case "fields":
-		return p.fields(s.File, s.Fields, "./pb get "+s.File)
+		return p.fields(s.File, s.Fields, "./pb get "+s.File, "")
 	case "summary":
 		f := p.runFile(s.File, false)
 		what, sel := "## Summary", "--summary"
@@ -825,14 +989,62 @@ func (p *preparer) shared(s prepShared) string {
 		if err != nil {
 			return fmt.Sprintf("%s\n\n- %s: %s has no %s\n\n", head, unavailable, f.name, what)
 		}
-		sec = strings.TrimSpace(sec)
-		if n := len([]rune(sec)); n > 2*prepSectionCap {
-			p.cuts++
-			sec = string([]rune(sec)[:2*prepSectionCap]) + fmt.Sprintf(" …[cut at %d of %d characters; the rest: `./pb run section %s %s`]", 2*prepSectionCap, n, ptr, sel)
+		cmd := "./pb run section " + ptr + " " + sel
+		sec, others := p.batchRows(strings.TrimSpace(sec))
+		if others {
+			p.leave("Not included (the rows of names outside this file)", "", "`"+cmd+"`")
 		}
+		sec = p.cut(sec, 2*p.recipe.Limits.Section, f.name+", "+what, "", cmd)
 		return head + "\n\n" + quoteBlock(sec) + "\n"
 	}
 	return ""
+}
+
+// batchRows drops the table rows of watchlist names this file is not for, and a joined batch's block
+// when none of its rows is left.
+func (p *preparer) batchRows(md string) (string, bool) {
+	here, other := map[string]bool{}, map[string]bool{}
+	for _, it := range p.items {
+		here[strings.ToUpper(it.Ticker)] = true
+	}
+	for _, it := range p.all {
+		if t := strings.ToUpper(it.Ticker); !here[t] {
+			other[t] = true
+		}
+	}
+	var out, blk []string
+	kept, dropped, any := 0, 0, false
+	flush := func() {
+		if kept > 0 || dropped == 0 {
+			out = append(out, blk...)
+		}
+		any = any || dropped > 0
+		blk, kept, dropped = nil, 0, 0
+	}
+	for _, l := range strings.Split(md, "\n") {
+		if strings.HasPrefix(l, "#") {
+			flush()
+		}
+		if t := strings.TrimSpace(l); strings.HasPrefix(t, "|") {
+			row := ""
+			for _, c := range tableCells(t)[:min(2, len(tableCells(t)))] { // the ticker, after a rank at most
+				if c = strings.ToUpper(strings.Trim(c, "*` ")); here[c] || other[c] {
+					row = c
+					break
+				}
+			}
+			if other[row] {
+				dropped++
+				continue
+			}
+			if here[row] {
+				kept++
+			}
+		}
+		blk = append(blk, l)
+	}
+	flush()
+	return strings.TrimSpace(strings.Join(out, "\n")), any
 }
 
 // strategy prints the strategy keys the agent applies (all of them when keys is nil), each unset

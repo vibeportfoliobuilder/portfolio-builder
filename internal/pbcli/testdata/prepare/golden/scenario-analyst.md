@@ -4,6 +4,10 @@ Written by `pb run prepare --run 2031-01-02 --agent scenario-analyst --tickers T
 
 Names: TSTA (stock), TSTB (stock), TSTF (etf)
 
+## Not included
+
+- Cut (price.monthly_closes: the last 24 dates): `./pb get TSTA financial_data.yaml price.monthly_closes`
+
 ## Shared inputs
 
 ### Strategy (pb packs --brief: strategy, strategy_unset; profile/strategy.yaml)
