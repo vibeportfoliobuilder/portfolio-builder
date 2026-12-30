@@ -5,10 +5,12 @@ package pbcli
 // from. Read-only; the gates' verdicts stay with the agents.
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -33,6 +35,20 @@ type factYear struct {
 	Debt        *float64 `yaml:"total_debt"`
 	Source      string   `yaml:"source"`
 	DPSSource   string   `yaml:"dps_source,omitempty"`
+	// Currency is set when the row is not in the document's; Filled names the source and unit of
+	// each figure that is not the row's own source's.
+	Currency string            `yaml:"currency,omitempty"`
+	Filled   map[string]string `yaml:"filled,omitempty"`
+
+	ccy, dpsCcy, kind  string            // the row's currencies and the kind of its source
+	cashKey, sharesKey string            // the source's own names, "" for Eulerpool's
+	cashOnly           *float64          // the SEC's cash: no short-term investments
+	filledBy           map[string]string // the letter of each filled figure's source
+}
+
+// margins computes the two margins from the row's own lines.
+func (y *factYear) margins() {
+	y.OpMarginPct, y.FCFMarginPc = pctOf(y.OpIncome, y.Revenue), pctOf(y.FCF, y.Revenue)
 }
 
 // factGate is one computed gate figure with its parts and where they came from.
@@ -61,6 +77,8 @@ type factsDoc struct {
 	// order took a connector's or the SEC's), and Disagree the other sources' differing lines.
 	MergedFrom *dossier.Origin `yaml:"merged_from,omitempty"`
 	Disagree   []string        `yaml:"sources_disagree,omitempty"`
+	// Notes names what was left out and why: rows inside a fiscal year, another currency.
+	Notes []string `yaml:"notes,omitempty"`
 }
 
 const unavailable = "DATA UNAVAILABLE"
@@ -155,41 +173,34 @@ func (e *env) facts(ticker, kind string, n int) factsDoc {
 		return d
 	}
 	d.Kind = kindStock
-	if m, ok := e.mergedFacts(t, n); ok {
-		return m
-	}
 	d.File = filepath.ToSlash(filepath.Join("stocks", t, "financial_data.yaml"))
 	v, err := e.readUnder(d.File)
+	var vendor factSource
+	if err == nil {
+		vendor = factSource{kind: dossier.Vendor, origin: dossier.Origin{Source: "financial_data.yaml years"}, rows: vendorYears(v), ttm: e.factsTTM(t, v)}
+	}
+	srcs, notes, unscaled := e.factSources(t, vendor)
+	d.Notes = notes
+	if slices.ContainsFunc(srcs, func(s factSource) bool { return s.kind != dossier.Vendor }) {
+		d.Units = "millions; dps per share"
+		if unscaled {
+			d.Units = "not stated by the connector: compare ratios and margins only"
+		}
+		return mergedFacts(d, srcs, n)
+	}
 	if err != nil {
 		d.Note = unavailable + ": no " + d.File
 		return d
 	}
 	d.Currency, _ = dig(v, "currency").(string)
 	d.Units, _ = dig(v, "units").(string)
-	list, _ := dig(v, "years").([]any)
-	var all []factYear
-	for _, el := range list {
-		st, ok := dig(el, "statements").(map[string]any)
-		fy, okFY := asInt(dig(el, "fiscal_year"))
-		if !ok || !okFY {
-			continue
-		}
-		y := statementYear(st)
-		y.FY = fy
-		y.PeriodEnd, _ = dig(el, "period_end").(string)
-		y.Source = fmt.Sprintf("financial_data.yaml years[fiscal_year=%d].statements", fy)
-		y.DPS = numAt(v, fmt.Sprintf("dividend_history.by_fy[fiscal_year=%d].total", fy))
-		if y.DPS != nil {
-			y.DPSSource = fmt.Sprintf("financial_data.yaml dividend_history.by_fy[fiscal_year=%d].total", fy)
-		}
-		all = append(all, y)
-	}
+	all := vendor.rows
 	if len(all) == 0 {
 		d.Note = unavailable + ": " + d.File + " has no years[] with statements"
 		return d
 	}
 	d.Years = all[max(0, len(all)-n):]
-	d.TTM = e.factsTTM(t, v)
+	d.TTM = vendor.ttm
 	d.Gates = gates(all, d.TTM)
 	d.Columns = map[string]string{
 		"statement lines": "the row's source + the key (revenue, op_income, fcf, diluted_shares, cash_and_st_inv, total_debt)",
@@ -206,6 +217,32 @@ func (e *env) facts(ticker, kind string, n int) factsDoc {
 		}
 	}
 	return d
+}
+
+// vendorYears is the fiscal years of financial_data.yaml, as stored (millions).
+func vendorYears(v any) []factYear {
+	ccy, _ := dig(v, "currency").(string)
+	pay, _ := dig(v, "dividend_history.currency").(string)
+	price, _ := dig(v, "price_currency").(string)
+	list, _ := dig(v, "years").([]any)
+	var all []factYear
+	for _, el := range list {
+		st, ok := dig(el, "statements").(map[string]any)
+		fy, okFY := asInt(dig(el, "fiscal_year"))
+		if !ok || !okFY {
+			continue
+		}
+		y := statementYear(st)
+		y.FY, y.kind, y.ccy, y.dpsCcy = fy, dossier.Vendor, strings.ToUpper(ccy), strings.ToUpper(cmp.Or(pay, price, ccy))
+		y.PeriodEnd, _ = dig(el, "period_end").(string)
+		y.Source = fmt.Sprintf("financial_data.yaml years[fiscal_year=%d].statements", fy)
+		y.DPS = numAt(v, fmt.Sprintf("dividend_history.by_fy[fiscal_year=%d].total", fy))
+		if y.DPS != nil {
+			y.DPSSource = fmt.Sprintf("financial_data.yaml dividend_history.by_fy[fiscal_year=%d].total", fy)
+		}
+		all = append(all, y)
+	}
+	return all
 }
 
 // factsTTM is the repaired TTM in derived.yaml (ttm_used) where it exists, else the vendor TTM.
@@ -243,8 +280,7 @@ func statementYear(st map[string]any) factYear {
 		Cash:     numAt(st, "cash_and_st_inv"),
 		Debt:     numAt(st, "total_debt"),
 	}
-	y.OpMarginPct = pctOf(y.OpIncome, y.Revenue)
-	y.FCFMarginPc = pctOf(y.FCF, y.Revenue)
+	y.margins()
 	return y
 }
 
@@ -257,9 +293,18 @@ func gates(all []factYear, ttm *factYear) map[string]factGate {
 	for _, y := range all {
 		byFY[y.FY] = y
 	}
-	rev := func(fy int) string {
-		return fmt.Sprintf("financial_data.yaml years[fiscal_year=%d].statements.revenue", fy)
+	// path is where a fiscal year's row is; a year with no row is named as the vendor's path would be.
+	path := func(fy int) string {
+		if y, ok := byFY[fy]; ok && y.Source != "" {
+			return y.Source
+		}
+		if last.kind == dossier.Connector || last.kind == dossier.SEC {
+			return fmt.Sprintf("(no row for FY%d)", fy)
+		}
+		return fmt.Sprintf("financial_data.yaml years[fiscal_year=%d].statements", fy)
 	}
+	rev := func(fy int) string { return path(fy) + ".revenue" }
+	cash := cmp.Or(last.cashKey, "cash_and_st_inv")
 	out := map[string]factGate{}
 	passed := 0
 	known := 0
@@ -286,14 +331,14 @@ func gates(all []factYear, ttm *factYear) map[string]factGate {
 	out["gate1_revenue_cagr_3y_pct"] = g
 
 	// Gate 1b: profitable on FCF and operating margin.
-	g = factGate{Test: "fcf > 0 and op_margin_pct > 0", Source: fmt.Sprintf("financial_data.yaml years[fiscal_year=%d].statements.fcf and op_income / revenue", last.FY)}
+	g = factGate{Test: "fcf > 0 and op_margin_pct > 0", Source: path(last.FY) + ".fcf and op_income / revenue"}
 	if last.FCF != nil && last.OpMarginPct != nil {
 		g.Parts = map[string]any{"fy": last.FY, "fcf": *last.FCF, "op_margin_pct": *last.OpMarginPct}
 		g.Passed = boolp(*last.FCF > 0 && *last.OpMarginPct > 0)
 	} else if last.FCF == nil && last.OpMarginPct != nil && ttm != nil && ttm.FCF != nil {
 		g.Parts = map[string]any{"fy": last.FY, "fcf": *ttm.FCF, "fcf_basis": "TTM " + ttm.PeriodEnd, "op_margin_pct": *last.OpMarginPct}
 		g.Passed = boolp(*ttm.FCF > 0 && *last.OpMarginPct > 0)
-		g.Source = fmt.Sprintf("%s fcf (TTM %s) and financial_data.yaml years[fiscal_year=%d].statements op_income / revenue", ttm.Source, ttm.PeriodEnd, last.FY)
+		g.Source = fmt.Sprintf("%s fcf (TTM %s) and %s op_income / revenue", ttm.Source, ttm.PeriodEnd, path(last.FY))
 		g.Note = fmt.Sprintf("FY%d has no fcf: the TTM's is used", last.FY)
 	} else {
 		g.Note = fmt.Sprintf("%s: FCF or operating margin missing for FY%d", unavailable, last.FY)
@@ -302,7 +347,7 @@ func gates(all []factYear, ttm *factYear) map[string]factGate {
 	out["gate1_profitable"] = g
 
 	// Gate 1c: more cash than debt.
-	g = factGate{Test: "cash_and_st_inv > total_debt", Source: fmt.Sprintf("financial_data.yaml years[fiscal_year=%d].statements.cash_and_st_inv and .total_debt", last.FY)}
+	g = factGate{Test: "cash_and_st_inv > total_debt", Source: path(last.FY) + "." + cash + " and .total_debt"}
 	if last.Cash != nil && last.Debt != nil {
 		g.Parts = map[string]any{"fy": last.FY, "cash_and_st_inv": *last.Cash, "total_debt": *last.Debt}
 		g.Passed = boolp(*last.Cash > *last.Debt)
@@ -318,7 +363,7 @@ func gates(all []factYear, ttm *factYear) map[string]factGate {
 
 	// Gate 2: Rule of 40 = revenue growth % + FCF margin %.
 	g = factGate{Test: "revenue growth % + FCF margin % >= 40",
-		Source: fmt.Sprintf("computed: (revenue FY%d / revenue FY%d − 1) × 100 + fcf / revenue × 100, from %s, %s and years[fiscal_year=%d].statements.fcf", last.FY, last.FY-1, rev(last.FY-1), rev(last.FY), last.FY)}
+		Source: fmt.Sprintf("computed: (revenue FY%d / revenue FY%d − 1) × 100 + fcf / revenue × 100, from %s, %s and %s.fcf", last.FY, last.FY-1, rev(last.FY-1), rev(last.FY), strings.TrimPrefix(path(last.FY), "financial_data.yaml "))}
 	var growth *float64
 	if prev, ok := byFY[last.FY-1]; ok && prev.Revenue != nil && last.Revenue != nil && *prev.Revenue > 0 {
 		growth = round2((*last.Revenue / *prev.Revenue - 1) * 100)
@@ -357,7 +402,17 @@ func factsMarkdown(d factsDoc) string {
 	head := []string{"FY", "Revenue", "Op income", "Op margin %", "FCF", "FCF margin %", "Diluted shares", "DPS", "Cash+ST inv", "Total debt", "Source"}
 	row := func(label string, y factYear) []string {
 		src := strings.TrimPrefix(y.Source, "financial_data.yaml ")
-		return []string{label, fnum(y.Revenue), fnum(y.OpIncome), fnum(y.OpMarginPct), fnum(y.FCF), fnum(y.FCFMarginPc), fnum(y.Shares), fnum(y.DPS), fnum(y.Cash), fnum(y.Debt), src}
+		if y.Currency != "" {
+			label += " (" + y.Currency + ")"
+		}
+		fig := func(field string, v *float64) string {
+			if l := y.filledBy[field]; l != "" {
+				return fnum(v) + " " + l
+			}
+			return fnum(v)
+		}
+		return []string{label, fig("revenue", y.Revenue), fig("op_income", y.OpIncome), fnum(y.OpMarginPct), fig("fcf", y.FCF), fnum(y.FCFMarginPc),
+			fig("diluted_shares", y.Shares), fig("dps", y.DPS), fig("cash_and_st_inv", y.Cash), fig("total_debt", y.Debt), src}
 	}
 	var rows [][]string
 	for _, y := range d.Years {
@@ -373,7 +428,8 @@ func factsMarkdown(d factsDoc) string {
 	if m := d.MergedFrom; m != nil {
 		fmt.Fprintf(&b, "Merged: the rows are %s (%s, as of %s, %d fiscal years), not financial_data.yaml; the keys are %s's (cash, shares).\n", m.Source, cmpOr(m.By, m.Kind), m.AsOf, m.Years, m.Source)
 	}
-	for _, g := range d.Disagree {
+	b.WriteString(filledLegend(d))
+	for _, g := range slices.Concat(d.Disagree, d.Notes) {
 		b.WriteString("- " + g + "\n")
 	}
 	b.WriteString("\nGates:\n")

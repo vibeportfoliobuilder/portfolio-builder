@@ -27,8 +27,10 @@ type Row struct {
 	FiscalYear    int
 	FiscalQuarter int
 	Currency      string
-	Path          string
-	Fields        map[string]*float64
+	// DPSCurrency is the dividend's when it is not Currency.
+	DPSCurrency string
+	Path        string
+	Fields      map[string]*float64
 }
 
 // Get is a field's figure, nil when the row has none.
@@ -207,7 +209,7 @@ func connectorStatements(st *broker.Statements, file string, ends []string) (Sta
 			if scale > 1 {
 				for k, v := range row.Fields {
 					if v != nil && k != "dps" {
-						m := *v / scale
+						m := round6(*v / scale)
 						row.Fields[k] = &m
 					}
 				}
@@ -233,7 +235,7 @@ func secStatements(f *edgar.FactsDoc, ends []string) (Statements, bool) {
 	conv := func(rows []edgar.FactRow, block string) []Row {
 		var out []Row
 		for _, r := range rows {
-			row := Row{PeriodEnd: r.PeriodEnd, FiscalYear: r.FiscalYear, FiscalQuarter: r.FiscalQuarter, Currency: r.Currency, Fields: map[string]*float64{},
+			row := Row{PeriodEnd: r.PeriodEnd, FiscalYear: r.FiscalYear, FiscalQuarter: r.FiscalQuarter, Currency: r.Currency, DPSCurrency: r.DPSCurrency, Fields: map[string]*float64{},
 				Path: "edgar_facts.yaml " + block + "[period_end=" + r.PeriodEnd + "]"}
 			for _, k := range StatementFields {
 				if v := r.Field(k); v != nil {
