@@ -11,7 +11,9 @@ package rules
 
 import (
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/pack"
@@ -244,9 +246,9 @@ func runSwitch(lines []YoCLine, pl switchPlan, start, monthly float64, k int, bo
 	var bondFX float64
 	bondCcy := strings.ToUpper(pack.Active().Country.Bonds.Currency)
 	if res.sold > 0 {
-		for c, v := range proceeds {
+		for _, c := range slices.Sorted(maps.Keys(proceeds)) {
 			if c != "" && c != bondCcy {
-				bondFX += v * res.bonds / res.sold * FXCostPct() / 100
+				bondFX += proceeds[c] * res.bonds / res.sold * FXCostPct() / 100
 			}
 		}
 	}
@@ -261,8 +263,8 @@ func runSwitch(lines []YoCLine, pl switchPlan, start, monthly float64, k int, bo
 
 func total(m map[string]float64) float64 {
 	var t float64
-	for _, v := range m {
-		t += v
+	for _, c := range slices.Sorted(maps.Keys(m)) { // sorted: a float sum depends on its order
+		t += m[c]
 	}
 	return t
 }
@@ -329,8 +331,8 @@ func (pl switchPlan) buy(s *yocSim, proceeds map[string]float64, sold, bonds flo
 	}{{RoleStock, toS}, {RoleIncome, toF}} {
 		for _, t := range pl.targets(s, part.role) {
 			to := strings.ToUpper(s.lines[t.Line].BuyCurrency)
-			for c, v := range proceeds {
-				amt := part.amount * t.Share * v / sold
+			for _, c := range slices.Sorted(maps.Keys(proceeds)) {
+				amt := part.amount * t.Share * proceeds[c] / sold
 				cost := 0.0
 				if c != "" && to != "" && c != to {
 					cost = amt * FXCostPct() / 100

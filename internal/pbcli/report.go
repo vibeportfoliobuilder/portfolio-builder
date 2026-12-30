@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"fmt"
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/pack"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -232,7 +233,8 @@ func (e *env) reportDoc(run string) (*reportDoc, error) {
 		md, _ = cutLevels(md) // the pb-levels block is pb run review's, not the page's
 		summary, parts := splitSections(md)
 		doc.Agents = append(doc.Agents, reportAgent{Key: af.Key, Label: af.Label, File: name, Summary: summary})
-		for head, body := range parts {
+		for _, head := range slices.Sorted(maps.Keys(parts)) {
+			body := parts[head]
 			t := strings.ToUpper(strings.Trim(strings.Fields(head + " x")[0], "*`:,"))
 			if tickers[t] {
 				if sections[t] == nil {
@@ -319,9 +321,9 @@ func (e *env) reportDoc(run string) (*reportDoc, error) {
 	if b, err := os.ReadFile(e.path("runs", run, "stress.md")); err == nil {
 		var parts map[string]string
 		stressIntro, parts = splitSections(string(b))
-		for head, body := range parts {
+		for _, head := range slices.Sorted(maps.Keys(parts)) {
 			if k := mixOfHeading(mixes, head); k != "" {
-				stress[k] = body
+				stress[k] = parts[head]
 			}
 		}
 	}

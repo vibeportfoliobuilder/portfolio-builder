@@ -6,10 +6,12 @@ package pbcli
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -160,7 +162,7 @@ func fileLabels(kind, md string, tickers map[string]bool) (map[string]map[string
 		}
 	}
 	rows := tableRows(md)
-	for t := range rows {
+	for _, t := range slices.Sorted(maps.Keys(rows)) {
 		if _, ok := body[t]; !ok && (len(tickers) == 0 && tickerHeadRe.MatchString(t+" — x") || tickers[t]) {
 			order = append(order, t)
 			body[t] = ""

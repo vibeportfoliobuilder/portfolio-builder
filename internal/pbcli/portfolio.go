@@ -5,9 +5,11 @@ package pbcli
 import (
 	"fmt"
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/pack"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -348,8 +350,8 @@ func (e *env) portfolioMD(r rules.Report) error {
 	}
 	b.WriteString("\n" + mdTable([]string{"Ticker", "Kind", "Weight %", "Yield %", "WHT %", "Net %", "Income %", "Div ccy", "Fee %", "Notes"}, rows))
 	rows = nil
-	for c, v := range r.IncomeByCurrency {
-		rows = append(rows, []string{c, fmt.Sprintf("%.1f", v)})
+	for _, c := range slices.Sorted(maps.Keys(r.IncomeByCurrency)) {
+		rows = append(rows, []string{c, fmt.Sprintf("%.1f", r.IncomeByCurrency[c])})
 	}
 	b.WriteString("\n" + mdTable([]string{"Income currency", "Share %"}, rows))
 	rows = nil

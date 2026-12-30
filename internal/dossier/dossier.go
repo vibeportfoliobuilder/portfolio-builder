@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -74,7 +75,8 @@ func LoadOrder(dataDir string) (Order, error) {
 		return nil, fmt.Errorf("%s: %w", p, err)
 	}
 	out := Order{}
-	for block, list := range cfg.Sources {
+	for _, block := range slices.Sorted(maps.Keys(cfg.Sources)) {
+		list := cfg.Sources[block]
 		if !slices.Contains(BlockNames, block) {
 			return nil, fmt.Errorf("%s: sources.%s: not a block (blocks: %s)", p, block, strings.Join(BlockNames, ", "))
 		}

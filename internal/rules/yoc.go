@@ -8,7 +8,9 @@ package rules
 // page runs the same steps in JavaScript (simulate in the report template); keep the two in step.
 
 import (
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -124,7 +126,8 @@ func (s *yocSim) step() float64 {
 		s.units[i] += bought
 	}
 	s.contributed += s.c
-	for ccy, inc := range byCcy {
+	for _, ccy := range slices.Sorted(maps.Keys(byCcy)) { // sorted: a float sum depends on its order
+		inc := byCcy[ccy]
 		if inc <= 0 {
 			continue
 		}
