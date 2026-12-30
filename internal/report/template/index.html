@@ -711,7 +711,7 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
     if (tags.length) out.push("Bold: your favorites, the names on your own list" + (themes.length ? " and your themes (" + esc(themes.join(", ")) + ")" : "") + "; the Tags column shows every mark.");
     if (stocks.some(function (r) { return (r.currencies || []).length; })) out.push('Ccy lines: those of your currencies ' + esc(BROKER) + ' lists the name in; <span class="chip pass">multi</span> marks more than one.');
     if (stocks.some(function (r) { return r.broker_ratios; })) out.push(esc(RATIOS) + ": your research connector's key ratios, shown as it states them.");
-    return out.length ? '<div class="notice">' + out.join(" ") + "</div>" : "";
+    return out.length ? '<div class="notice"><span>' + out.join(" ") + "</span></div>" : "";
   }
   function uniqTags(rows) {
     var s = {};
