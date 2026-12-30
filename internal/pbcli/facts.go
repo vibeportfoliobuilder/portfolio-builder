@@ -1,8 +1,8 @@
 package pbcli
 
 // facts.go - pb facts: the statement lines the committee's gates 1 and 2 judge by, per stock, from
-// financial_data.yaml (and the repaired TTM in derived.yaml), each figure with the field it came
-// from. Read-only; the gates' verdicts stay with the agents.
+// every source of its statements (and the repaired TTM in derived.yaml), each figure with the field it
+// came from. Read-only; the gates' verdicts stay with the agents.
 
 import (
 	"cmp"
@@ -44,6 +44,7 @@ type factYear struct {
 	cashKey, sharesKey string            // the source's own names, "" for Eulerpool's
 	cashOnly           *float64          // the SEC's cash: no short-term investments
 	filledBy           map[string]string // the letter of each filled figure's source
+	zeros              []string          // the figures stored as 0, read as missing
 }
 
 // margins computes the two margins from the row's own lines.
@@ -53,12 +54,16 @@ func (y *factYear) margins() {
 
 // factGate is one computed gate figure with its parts and where they came from.
 type factGate struct {
-	Value  *float64       `yaml:"value,omitempty"`
-	Test   string         `yaml:"test,omitempty"`
-	Passed *bool          `yaml:"passed,omitempty"`
-	Parts  map[string]any `yaml:"parts,omitempty"`
-	Source string         `yaml:"source"`
-	Note   string         `yaml:"note,omitempty"`
+	Value *float64 `yaml:"value,omitempty"`
+	// Result is PASS, FAIL, DISPUTED, NOT APPLICABLE or DATA UNAVAILABLE; Passed only for the first two.
+	Result string `yaml:"result,omitempty"`
+	// Currency is the one currency of the test's figures, when the name has several sources.
+	Currency string         `yaml:"currency,omitempty"`
+	Test     string         `yaml:"test,omitempty"`
+	Passed   *bool          `yaml:"passed,omitempty"`
+	Parts    map[string]any `yaml:"parts,omitempty"`
+	Source   string         `yaml:"source"`
+	Note     string         `yaml:"note,omitempty"`
 }
 
 // factsDoc is one name's facts.
@@ -90,20 +95,30 @@ func factsCmd(e *env) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "facts <T ...> | --watchlist [--tickers T,…] [--years 5] [--md]",
 		Short: "Statement facts for gates 1 and 2: last N fiscal years, 3y revenue CAGR, FCF margin, Rule of 40, each with its source field",
-		Long: `Per stock, the last --years fiscal years of data/stocks/<T>/financial_data.yaml (oldest first): revenue,
-operating income, operating margin, FCF, FCF margin, diluted shares, dividends per share, cash and
-short-term investments, total debt; the TTM (derived.yaml ttm_used, the repaired TTM, where it exists,
-else financial_data.yaml ttm.statements); and the committee's gate figures computed from them:
+		Long: `Per stock, the last --years fiscal years (oldest first) of the statements: a connector's, the SEC's
+(edgar_facts.yaml) and Eulerpool's (financial_data.yaml), in the merge order. Each row is the first
+source's; a figure or a year it lacks comes from the next one in the same currency, and says so
+(filled; a letter in --md). Lines: revenue, operating income, operating margin, FCF, FCF margin,
+diluted shares, dividends per share, cash and short-term investments, total debt; the TTM (derived.yaml
+ttm_used, the repaired TTM, where it exists, else financial_data.yaml ttm.statements); and the
+committee's gate figures computed from them:
   gate1_revenue_cagr_3y   revenue CAGR from the year three fiscal years before the latest to the latest
   gate1_profitable        latest FCF > 0 and operating margin > 0
   gate1_cash_vs_debt      cash_and_st_inv > total_debt (latest year)
   gate1_tests             how many of the three hold
   gate2_rule_of_40        latest revenue growth % (year on year) + latest FCF margin %; parts shown,
                           with the 3y CAGR as the growth in parts.with_cagr_3y
+Each test takes the first source that has all its lines for the latest fiscal year, never two sources or
+two currencies, and never an older year. Its result is one of
+  PASS, FAIL        (passed: true or false)
+  DISPUTED          another source in the same currency would change the result (note: its figures)
+  NOT APPLICABLE    a bank or insurer (derived.yaml rules.financial) on the FCF and debt tests
+  DATA UNAVAILABLE  no source has the lines; a stored 0 counts as a missing figure (notes)
+gate1_tests counts only PASS and FAIL as known.
 Where the latest fiscal year has no FCF (a vendor gap, common just after a year end), the FCF tests
 use the TTM's FCF and say so (parts.fcf_basis, note).
 Every figure names its field (source), e.g. financial_data.yaml years[fiscal_year=2025].statements.revenue,
-which pb get reads as written. Amounts are in the file's units (millions). A missing figure is null
+which pb get reads as written. Amounts are in millions, also where a source stores ones. A missing figure is null
 (DATA UNAVAILABLE). Funds print "no statements (fund)". Read-only; the verdicts are the agents'.
 Examples:
   pb facts KO MSFT --md
@@ -186,7 +201,7 @@ func (e *env) facts(ticker, kind string, n int) factsDoc {
 		if unscaled {
 			d.Units = "not stated by the connector: compare ratios and margins only"
 		}
-		return mergedFacts(d, srcs, n)
+		return e.mergedFacts(d, srcs, n)
 	}
 	if err != nil {
 		d.Note = unavailable + ": no " + d.File
@@ -201,7 +216,8 @@ func (e *env) facts(ticker, kind string, n int) factsDoc {
 	}
 	d.Years = all[max(0, len(all)-n):]
 	d.TTM = vendor.ttm
-	d.Gates = gates(all, d.TTM)
+	d.Gates = judge([]factSource{vendor}, all, e.isFinancial(t))
+	d.Notes = append(d.Notes, zeroNotes(d.Years, []factSource{vendor})...)
 	d.Columns = map[string]string{
 		"statement lines": "the row's source + the key (revenue, op_income, fcf, diluted_shares, cash_and_st_inv, total_debt)",
 		"op_margin_pct":   "computed: op_income / revenue × 100",
@@ -210,7 +226,7 @@ func (e *env) facts(ticker, kind string, n int) factsDoc {
 	}
 	if d.TTM != nil && d.TTM.FCF != nil {
 		for _, k := range []string{"gate1_profitable", "gate2_rule_of_40"} {
-			if g := d.Gates[k]; g.Passed == nil && g.Note != "" {
+			if g := d.Gates[k]; g.Result == unavailable {
 				g.Note += fmt.Sprintf("; the TTM has fcf %s (%s)", fnum(d.TTM.FCF), d.TTM.Source)
 				d.Gates[k] = g
 			}
@@ -240,6 +256,7 @@ func vendorYears(v any) []factYear {
 		if y.DPS != nil {
 			y.DPSSource = fmt.Sprintf("financial_data.yaml dividend_history.by_fy[fiscal_year=%d].total", fy)
 		}
+		y.dropZeros()
 		all = append(all, y)
 	}
 	return all
@@ -267,6 +284,7 @@ func (e *env) factsTTM(t string, fd any) *factYear {
 	if y.DPS = numAt(fd, "dividend_history.ttm_per_share"); y.DPS != nil {
 		y.DPSSource = "financial_data.yaml dividend_history.ttm_per_share"
 	}
+	y.dropZeros()
 	return &y
 }
 
@@ -436,16 +454,28 @@ func factsMarkdown(d factsDoc) string {
 	for _, k := range []string{"gate1_revenue_cagr_3y_pct", "gate1_profitable", "gate1_cash_vs_debt", "gate1_tests", "gate2_rule_of_40"} {
 		g := d.Gates[k]
 		fmt.Fprintf(&b, "- %s:", k)
-		if g.Value != nil || g.Passed == nil {
+		named := g.Result == resultDisputed || g.Result == resultNA
+		if g.Value != nil || g.Passed == nil && !named {
 			fmt.Fprintf(&b, " %s", fnum(g.Value))
+		}
+		if named {
+			fmt.Fprintf(&b, " %s [%s]", g.Result, g.Test)
 		}
 		if g.Passed != nil {
 			fmt.Fprintf(&b, " [%s: %v]", g.Test, *g.Passed)
 		} else if k == "gate1_tests" {
 			fmt.Fprintf(&b, " passed of %v known (2 of 3 passes gate 1)", g.Parts["known"])
+			for _, p := range []string{"disputed", "not_applicable"} {
+				if n, ok := g.Parts[p]; ok {
+					fmt.Fprintf(&b, "; %v %s", n, strings.ReplaceAll(p, "_", " "))
+				}
+			}
 		}
 		if len(g.Parts) > 0 && k != "gate1_tests" {
 			fmt.Fprintf(&b, "; parts %s", cell(g.Parts))
+		}
+		if g.Currency != "" {
+			fmt.Fprintf(&b, "; in %s", g.Currency)
 		}
 		if g.Note != "" {
 			fmt.Fprintf(&b, "; %s", g.Note)

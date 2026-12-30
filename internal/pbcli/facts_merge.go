@@ -89,7 +89,7 @@ func rowYears(s dossier.Statements) []factYear {
 		if y.DPS != nil {
 			y.DPSSource = r.Path + ".dps"
 		}
-		y.margins()
+		y.dropZeros()
 		all = append(all, y)
 	}
 	return all
@@ -203,14 +203,15 @@ func (y factYear) cite(field string) string {
 }
 
 // mergedFacts fills a name's facts from more than one source; srcs is in the merge order.
-func mergedFacts(d factsDoc, srcs []factSource, n int) factsDoc {
+func (e *env) mergedFacts(d factsDoc, srcs []factSource, n int) factsDoc {
 	i := baseSource(srcs, max(n, factsGateYears))
 	base := srcs[i]
 	srcs = append([]factSource{base}, slices.Delete(slices.Clone(srcs), i, i+1)...)
 	home := base.rows[len(base.rows)-1].ccy
 	all := mergeFacts(srcs, home)
 	d.Years, d.Currency = all[max(0, len(all)-n):], home
-	d.Gates = gates(base.rows, base.ttm)
+	d.Gates = judge(srcs, all, e.isFinancial(d.Ticker))
+	d.Notes = append(d.Notes, zeroNotes(d.Years, srcs)...)
 	for _, s := range srcs {
 		if s.ttm != nil && s.rows[len(s.rows)-1].ccy == home {
 			d.TTM = s.ttm
