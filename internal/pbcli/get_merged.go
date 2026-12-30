@@ -97,6 +97,9 @@ func (e *env) mergedDoc(ticker string) (any, error) {
 			}
 			return m
 		}
+		for _, x := range s.Ignored {
+			v.Notes = append(v.Notes, "ignored: "+x)
+		}
 		for _, r := range s.Annual {
 			ms.Annual = append(ms.Annual, row(r))
 		}

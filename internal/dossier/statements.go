@@ -34,13 +34,16 @@ type Row struct {
 // Get is a field's figure, nil when the row has none.
 func (r Row) Get(field string) *float64 { return r.Fields[field] }
 
-// Statements is one source's rows, oldest first. Units is the amounts' scale ("millions",
-// "thousands", "ones"; "" unknown: ratios only).
+// Statements is one source's rows, oldest first. Units is the amounts' scale: always "millions"
+// (a connector's "ones" and "thousands" are converted here), or "" when the source does not say
+// (ratios only).
 type Statements struct {
 	Origin  Origin
 	Units   string
 	Annual  []Row
 	Interim []Row
+	// Ignored names the annual rows left out because they end inside a fiscal year.
+	Ignored []string
 }
 
 // AnnualStatements merges the annual rows for a rule that needs need fiscal years.
@@ -76,17 +79,124 @@ func statementCandidates(in Inputs) []candidate[Statements] {
 			cs = append(cs, candidate[Statements]{s.Origin, s})
 		}
 	}
-	add(connectorStatements(in.Connector.Statements, in.connectorFile()))
-	add(secStatements(in.SEC))
+	ends := yearEnds(in)
+	add(connectorStatements(in.Connector.Statements, in.connectorFile(), ends))
+	add(secStatements(in.SEC, ends))
 	add(vendorStatements(in.Vendor))
 	return cs
 }
 
-func connectorStatements(st *broker.Statements, file string) (Statements, bool) {
+// yearEnds is every annual row's period end over all the sources: together they say when the
+// company's fiscal year ends.
+func yearEnds(in Inputs) []string {
+	var out []string
+	if st := in.Connector.Statements; st != nil {
+		for _, r := range st.Annual {
+			out = append(out, r.PeriodEnd)
+		}
+	}
+	if in.SEC != nil {
+		for _, r := range in.SEC.Annual {
+			out = append(out, r.PeriodEnd)
+		}
+	}
+	if in.Vendor != nil {
+		for _, y := range in.Vendor.Years {
+			out = append(out, y.PeriodEnd)
+		}
+	}
+	return out
+}
+
+// yearEndSlack is how far two ends of one fiscal year may lie apart: a 52/53-week year moves by a
+// week, and a vendor may state the month's last day instead.
+const yearEndSlack = 20
+
+// SamePeriod reports two period ends that close the same fiscal year.
+func SamePeriod(a, b string) bool {
+	d, ok := daysBetween(a, b)
+	return ok && d <= yearEndSlack
+}
+
+func daysBetween(a, b string) (int, bool) {
+	x, e1 := time.Parse("2006-01-02", a)
+	y, e2 := time.Parse("2006-01-02", b)
+	if e1 != nil || e2 != nil {
+		return 0, false
+	}
+	return int(math.Abs(x.Sub(y).Hours()) / 24), true
+}
+
+// fiscalYears drops the annual rows that end inside a fiscal year (a half-year or trailing row some
+// sources list among the years): of two rows less than eleven months apart, the one whose day of
+// the year fewer of the ends share. On a tie the source's first row says which day is the year end.
+func fiscalYears[T any](rows []T, end func(T) string, ends []string) (kept []T, dropped []string) {
+	share := func(a, b string) bool { // the same day of the year, within the slack
+		d, ok := daysBetween(a, b)
+		return ok && min(d%365, 365-d%365) <= yearEndSlack
+	}
+	votes := func(e string) int {
+		n := 0
+		for _, x := range ends {
+			if share(e, x) {
+				n += 2
+			}
+		}
+		if share(e, end(rows[0])) {
+			n++
+		}
+		return n
+	}
+	for _, r := range rows {
+		inside := slices.ContainsFunc(rows, func(o T) bool {
+			d, ok := daysBetween(end(r), end(o))
+			return ok && d > yearEndSlack && d < 330 && votes(end(o)) > votes(end(r))
+		})
+		if inside {
+			dropped = append(dropped, end(r))
+			continue
+		}
+		kept = append(kept, r)
+	}
+	return kept, dropped
+}
+
+func secEnd(r edgar.FactRow) string { return r.PeriodEnd }
+func rowEnd(r Row) string           { return r.PeriodEnd }
+
+// withYears is the SEC's rows with each fiscal year read from the period end, whatever a file
+// saved earlier says; the caller's file is left as it is.
+func withYears(f *edgar.FactsDoc) *edgar.FactsDoc {
+	c := *f
+	c.Annual, c.Quarterly = slices.Clone(f.Annual), slices.Clone(f.Quarterly)
+	c.SetFiscalYears()
+	return &c
+}
+
+// setYears keeps a source's fiscal years and names the rows it leaves out.
+func (s *Statements) setYears(rows []Row, ends []string) {
+	kept, dropped := fiscalYears(rows, rowEnd, ends)
+	for _, r := range rows {
+		if slices.Contains(dropped, r.PeriodEnd) {
+			s.Ignored = append(s.Ignored, r.Path+": ends inside a fiscal year")
+		}
+	}
+	s.Annual = kept
+	s.Origin.Years = len(kept)
+}
+
+// scales turns a connector's amounts into millions.
+var scales = map[string]float64{"millions": 1, "thousands": 1e3, "ones": 1e6}
+
+func connectorStatements(st *broker.Statements, file string, ends []string) (Statements, bool) {
 	if st == nil || len(st.Annual)+len(st.Interim) == 0 {
 		return Statements{}, false
 	}
-	s := Statements{Origin: metaOrigin(Connector, file+" statements", st.Meta), Units: strings.ToLower(st.Units)}
+	s := Statements{Origin: metaOrigin(Connector, file+" statements", st.Meta)}
+	scale := scales[strings.ToLower(st.Units)]
+	if scale != 0 {
+		s.Units = "millions"
+	}
 	conv := func(rows []broker.StatementRow, block string) []Row {
 		var out []Row
 		for _, r := range rows {
@@ -94,22 +204,31 @@ func connectorStatements(st *broker.Statements, file string) (Statements, bool) 
 				Fields: map[string]*float64{"revenue": r.Revenue, "ebit": r.EBIT, "op_income": r.OpIncome, "net_income": r.NetIncome, "ocf": r.OCF,
 					"capex": r.Capex, "fcf": r.FCF, "total_debt": r.TotalDebt, "net_debt": r.NetDebt, "cash": r.Cash, "dividends_paid": r.DividendsPaid,
 					"shares": r.Shares, "dps": r.DPS}}
-			row.FiscalYear = cmp.Or(row.FiscalYear, yearOf(r.PeriodEnd))
+			if scale > 1 {
+				for k, v := range row.Fields {
+					if v != nil && k != "dps" {
+						m := *v / scale
+						row.Fields[k] = &m
+					}
+				}
+			}
+			row.FiscalYear = cmp.Or(row.FiscalYear, edgar.FiscalYearOf(r.PeriodEnd))
 			row.Path = file + " statements." + block + "[period_end=" + r.PeriodEnd + "]"
 			out = append(out, row)
 		}
 		return sortRows(out)
 	}
-	s.Annual, s.Interim = conv(st.Annual, "annual"), conv(st.Interim, "interim")
-	s.Origin.Years = len(s.Annual)
+	s.Interim = conv(st.Interim, "interim")
+	s.setYears(conv(st.Annual, "annual"), ends)
 	s.Origin.From, s.Origin.To = spanOf(s.Origin.From, s.Origin.To, s.Annual, s.Interim)
 	return s, true
 }
 
-func secStatements(f *edgar.FactsDoc) (Statements, bool) {
+func secStatements(f *edgar.FactsDoc, ends []string) (Statements, bool) {
 	if f == nil || len(f.Annual)+len(f.Quarterly) == 0 {
 		return Statements{}, false
 	}
+	f = withYears(f)
 	s := Statements{Origin: Origin{Source: "edgar_facts.yaml", Kind: SEC, By: f.Source, AsOf: f.AsOf}, Units: "millions"}
 	conv := func(rows []edgar.FactRow, block string) []Row {
 		var out []Row
@@ -125,8 +244,8 @@ func secStatements(f *edgar.FactsDoc) (Statements, bool) {
 		}
 		return sortRows(out)
 	}
-	s.Annual, s.Interim = conv(f.Annual, "annual"), conv(f.Quarterly, "quarterly")
-	s.Origin.Years = len(s.Annual)
+	s.Interim = conv(f.Quarterly, "quarterly")
+	s.setYears(conv(f.Annual, "annual"), ends)
 	s.Origin.From, s.Origin.To = spanOf("", "", s.Annual, s.Interim)
 	return s, true
 }
@@ -312,7 +431,7 @@ func secondTrailing(in Inputs) (trailing, bool) {
 	if b == nil {
 		return trailing{}, false
 	}
-	s, ok := connectorStatements(b.Statements, cmp.Or(in.Connector.SecondFile, in.connectorFile()+" (second provider)"))
+	s, ok := connectorStatements(b.Statements, cmp.Or(in.Connector.SecondFile, in.connectorFile()+" (second provider)"), yearEnds(in))
 	if !ok {
 		return trailing{}, false
 	}

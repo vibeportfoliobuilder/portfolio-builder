@@ -51,7 +51,7 @@ func Dividends(in Inputs, need int) (Ledger, bool) {
 	if l, ok := connectorLedger(in.Connector.DividendPayments, in.connectorFile()+" dividend_payments", in.AsOf); ok {
 		cs = append(cs, candidate[Ledger]{l.Origin, l})
 	}
-	if l, ok := secLedger(in.SEC); ok {
+	if l, ok := secLedger(in.SEC, yearEnds(in)); ok {
 		cs = append(cs, candidate[Ledger]{l.Origin, l})
 	}
 	if l, ok := vendorLedger(in.Vendor); ok {
@@ -190,13 +190,14 @@ func connectorLedger(dp *broker.DividendPayments, source string, asOf time.Time)
 }
 
 // secLedger is the SEC's dividend per share by fiscal year (edgar_facts.yaml annual dps).
-func secLedger(f *edgar.FactsDoc) (Ledger, bool) {
+func secLedger(f *edgar.FactsDoc, ends []string) (Ledger, bool) {
 	if f == nil {
 		return Ledger{}, false
 	}
+	annual, _ := fiscalYears(withYears(f).Annual, secEnd, ends)
 	l := Ledger{Origin: Origin{Source: "edgar_facts.yaml annual dps", Kind: SEC, By: f.Source, AsOf: f.AsOf}}
 	ccy := map[string]int{}
-	for _, r := range f.Annual {
+	for _, r := range annual {
 		if r.DPS == nil {
 			continue
 		}

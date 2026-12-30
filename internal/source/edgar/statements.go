@@ -10,7 +10,6 @@ import (
 	"math"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/docfmt"
@@ -191,8 +190,7 @@ type taggedFact struct {
 func (f CompanyFacts) Statements(asOf string) FactsDoc {
 	doc := FactsDoc{AsOf: asOf, Source: "sec edgar xbrl companyfacts", CIK: f.CIK, Name: f.EntityName, Units: FactsUnits, Tags: map[string][]TagSpan{}}
 	annual, quarterly := map[string]*FactRow{}, map[string]*FactRow{}
-	// The fiscal year and quarter of a period: from the earliest filing that reported it, where
-	// it was the current period (a later filing's comparative carries that filing's year).
+	// A quarter's number: from the earliest filing that reported it, where it was the current period.
 	firstFiled := map[string]Fact{}
 	noteFirst := func(fa Fact) {
 		if prev, ok := firstFiled[fa.End]; !ok || fa.Filed < prev.Filed {
@@ -268,6 +266,7 @@ func (f CompanyFacts) Statements(asOf string) FactsDoc {
 	}
 	doc.Annual = sortedRows(annual, firstFiled, false)
 	doc.Quarterly = sortedRows(quarterly, firstFiled, true)
+	doc.SetFiscalYears()
 	if len(doc.Annual) == 0 && len(doc.Quarterly) == 0 {
 		doc.Gaps = append(doc.Gaps, "sec edgar: none of the statement fields is tagged in us-gaap or ifrs-full (the tag lists are edgar.StatementFields)")
 	}
@@ -419,17 +418,46 @@ func (d *FactsDoc) addSpans(field string, sets ...map[string]taggedFact) {
 	d.Tags[field] = out
 }
 
-// sortedRows is the rows oldest first, each with its fiscal year (and quarter) from the filing
-// that first reported the period. A filing's FY more than a year off the period end is the
-// first XBRL filing's comparatives: the period end's own year is used then.
+// FiscalYearOf is the fiscal year a period end closes: its calendar year, ten days taken off so that a
+// 52/53-week year ending in the first days of January counts as the year before. 0 when unreadable.
+// The facts' own fy is the filing's, so a comparative period carries a later year there.
+func FiscalYearOf(end string) int {
+	d, ok := docfmt.ParseISODay(end)
+	if !ok {
+		return 0
+	}
+	return d.AddDate(0, 0, -10).Year()
+}
+
+// SetFiscalYears labels every row by its period end: an annual row with FiscalYearOf, a quarter with
+// the year of the next fiscal year end. A file saved with a filing's years reads right this way too.
+func (d *FactsDoc) SetFiscalYears() {
+	last := ""
+	for i := range d.Annual {
+		d.Annual[i].FiscalYear = FiscalYearOf(d.Annual[i].PeriodEnd)
+		last = max(last, d.Annual[i].PeriodEnd)
+	}
+	ye, ok := docfmt.ParseISODay(last)
+	for i := range d.Quarterly {
+		q, okq := docfmt.ParseISODay(d.Quarterly[i].PeriodEnd)
+		if !ok || !okq {
+			d.Quarterly[i].FiscalYear = FiscalYearOf(d.Quarterly[i].PeriodEnd)
+			continue
+		}
+		q = q.AddDate(0, 0, -10)
+		months := (int(ye.AddDate(0, 0, -10).Month()) - int(q.Month()) + 12) % 12
+		if months == 11 { // the fourth quarter of a 52/53-week year, a few days into the next month
+			months = 0
+		}
+		d.Quarterly[i].FiscalYear = q.Year() + (int(q.Month())+months-1)/12
+	}
+}
+
+// sortedRows is the rows oldest first, a quarter with its number from the filing that first
+// reported the period.
 func sortedRows(rows map[string]*FactRow, first map[string]Fact, quarters bool) []FactRow {
 	out := make([]FactRow, 0, len(rows))
 	for end, r := range rows {
-		y, _ := strconv.Atoi(end[:min(4, len(end))])
-		r.FiscalYear = y
-		if fa, ok := first[end]; ok && fa.FY != 0 && math.Abs(float64(fa.FY-y)) <= 1 {
-			r.FiscalYear = fa.FY
-		}
 		if quarters {
 			r.FiscalQuarter = quarterOf(first[end].FP)
 		}
