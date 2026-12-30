@@ -71,6 +71,12 @@ class ScannerTest(Tmp):
         self.assertEqual(r.returncode, 2)
         self.assertIn(".env key QUOTED", r.stderr.decode())
 
+    def test_a_slug_is_no_key(self):
+        slug = "-".join(["sk", "hynix", "and", "the", "memory", "makers", "of", "the", "world"])
+        for url in ("https://news.example/a-day-for-" + slug, "https://news.example/" + slug):
+            self.assertEqual(run_scanner(self.root, url + "\n").returncode, 0, url)
+        self.assertEqual(run_scanner(self.root, 'key="%s"\n' % FAKE_SK).returncode, 2)
+
     def test_shapes(self):
         cases = {
             "a private key block": "-----BEGIN " + "RSA PRIVATE KEY-----\nxxxx\n",

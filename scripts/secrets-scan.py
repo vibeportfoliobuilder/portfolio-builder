@@ -40,7 +40,8 @@ PATTERNS = [
     ("a Slack token", r"\bxox[abposr]-[A-Za-z0-9-]{10,}\b"),
     ("a Google API key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
     ("a Stripe key", r"\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}\b"),
-    ("an sk- API key", r"\bsk-[A-Za-z0-9][A-Za-z0-9_-]{30,}"),
+    # Not inside a hyphenated slug: a news link on SK Hynix is no key.
+    ("an sk- API key", r"(?<![\w-])sk-(?!hynix\b)[A-Za-z0-9][A-Za-z0-9_-]{30,}"),
     ("a Tavily API key", r"\btvly-[A-Za-z0-9_-]{16,}\b"),
 ]
 
