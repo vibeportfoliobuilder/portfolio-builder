@@ -89,7 +89,15 @@ func rowYears(s dossier.Statements) []factYear {
 		if y.DPS != nil {
 			y.DPSSource = r.Path + ".dps"
 		}
+		fcf := y.FCF
+		if ocf := r.Get("ocf"); r.Get("fcf") == nil && ocf != nil && *ocf != 0 {
+			y.FCF = nil // computed: a 0 here is a result, not an empty cell
+		}
 		y.dropZeros()
+		if y.FCF == nil && !slices.Contains(y.zeros, "fcf") {
+			y.FCF = fcf
+			y.margins()
+		}
 		all = append(all, y)
 	}
 	return all
@@ -230,6 +238,9 @@ func (e *env) mergedFacts(d factsDoc, srcs []factSource, n int) factsDoc {
 		file := strings.SplitN(base.origin.Source, " ", 2)[0]
 		d.File = filepath.ToSlash(filepath.Join("stocks", d.Ticker, file))
 		o := base.origin
+		if need := max(n, factsGateYears); len(all) < need {
+			o.NeedsLook = dossier.ShortNote(len(base.rows), o.Source)
+		}
 		d.MergedFrom = &o
 	}
 	d.Disagree = factsDisagree(srcs, d.Years)

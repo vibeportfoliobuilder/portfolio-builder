@@ -371,6 +371,9 @@ func gates(all []factYear, ttm *factYear) map[string]factGate {
 		g.Passed = boolp(*last.Cash > *last.Debt)
 	} else {
 		g.Note = fmt.Sprintf("%s: cash or debt missing for FY%d", unavailable, last.FY)
+		if last.cashOnly != nil && last.Debt != nil {
+			g.Note = fmt.Sprintf("%s: FY%d has only the SEC's cash, without short-term investments: not held against the debt", unavailable, last.FY)
+		}
 	}
 	count(g.Passed)
 	out["gate1_cash_vs_debt"] = g

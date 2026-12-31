@@ -153,3 +153,35 @@ func TestAnOlderYearIsNoPass(t *testing.T) {
 		t.Errorf("%+v", g)
 	}
 }
+
+// Three years where four are needed is a data gap that merged_from names, unless another source has the fourth.
+func TestTooFewYearsStillNeedsALook(t *testing.T) {
+	ys := years4(grow("fcf: 10"))
+	short, _ := mergedFactsOf(t, map[string]string{"edgar_facts.yaml": secFile("XTS", ys[1:]...)})
+	if want := "only 3 years from edgar_facts.yaml"; short.MergedFrom == nil || !strings.HasPrefix(short.MergedFrom.NeedsLook, want) {
+		t.Fatalf("merged_from = %+v, want needs_look %q", short.MergedFrom, want)
+	}
+	full, _ := mergedFactsOf(t, map[string]string{"edgar_facts.yaml": secFile("XTS", ys[1:]...), "financial_data.yaml": vendorFile("XTS", ys[0])}, "--years", "4")
+	if full.MergedFrom == nil || full.MergedFrom.NeedsLook != "" {
+		t.Fatalf("four years from two sources: merged_from = %+v", full.MergedFrom)
+	}
+}
+
+func TestTheSECsCashAloneSaysWhyItIsNotTested(t *testing.T) {
+	d, _ := mergedFactsOf(t, map[string]string{"edgar_facts.yaml": secFile("XTS", years4(grow("fcf: 10, cash: 5, total_debt: 9"))...)})
+	g := d.Gates["gate1_cash_vs_debt"]
+	if g.Result != unavailable || !strings.Contains(g.Note, "without short-term investments") {
+		t.Fatalf("gate = %+v", g)
+	}
+}
+
+// Operating cash flow less capex that comes to exactly 0 is a figure; only a stored 0 is a gap.
+func TestAFreeCashFlowComputedAsZeroCounts(t *testing.T) {
+	d, _ := mergedFactsOf(t, map[string]string{"edgar_facts.yaml": secFile("XTS", years4(grow("op_income: 5, ocf: 10, capex: 10"))...)})
+	if y := d.Years[len(d.Years)-1]; y.FCF == nil || *y.FCF != 0 || y.FCFMarginPc == nil {
+		t.Fatalf("fcf = %v, margin %v; notes %v", y.FCF, y.FCFMarginPc, d.Notes)
+	}
+	if got := resultOf(d, "gate1_profitable"); got != resultFail {
+		t.Fatalf("profitable = %s, want FAIL: 0 is not above 0", got)
+	}
+}
