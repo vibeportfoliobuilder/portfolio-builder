@@ -211,7 +211,14 @@ func (f CompanyFacts) Statements(asOf string) FactsDoc {
 			balances = append(balances, ft) // attached to the rows the flows made
 			continue
 		}
-		yearly, quarterly3m := f.resolve(ft, func(fa Fact) bool { return fa.annual() }), f.resolve(ft, func(fa Fact) bool { return fa.quarter() })
+		yearly := f.resolve(ft, func(fa Fact) bool { return fa.annual() })
+		quarterly3m := f.resolve(ft, func(fa Fact) bool {
+			if !fa.quarter() {
+				return false
+			}
+			noteFirst(fa) // every filing of it, not only the latest, which resolve keeps
+			return true
+		})
 		for _, set := range []struct {
 			rows  map[string]*FactRow
 			facts map[string]taggedFact
@@ -226,7 +233,6 @@ func (f CompanyFacts) Statements(asOf string) FactsDoc {
 				case kindFlow:
 					r.Currency = cmp.Or(r.Currency, currencyOf(tf.unit))
 				}
-				noteFirst(tf.Fact)
 			}
 		}
 		doc.addSpans(ft.Field, yearly, quarterly3m)
