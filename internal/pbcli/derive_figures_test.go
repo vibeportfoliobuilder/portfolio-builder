@@ -1,7 +1,7 @@
 package pbcli
 
-// derive_figures_test.go - every figure pb derive writes for made-up companies (testdata/derive):
-// a German mill and an American REIT. The goldens were checked by
+// derive_figures_test.go - every figure pb derive writes for three made-up companies (testdata/derive):
+// a German mill, an American REIT and a depositary receipt with no ledger. The goldens were checked by
 // hand; a line that changes is a figure the investor would read differently.
 
 import (
@@ -22,7 +22,7 @@ func TestDeriveEveryFigure(t *testing.T) {
 	if err := c.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	for _, tk := range []string{"MILL", "BRIK"} {
+	for _, tk := range []string{"MILL", "BRIK", "RCPT"} {
 		b, err := os.ReadFile(filepath.Join(data, "stocks", tk, "derived.yaml"))
 		if err != nil {
 			t.Fatal(err)

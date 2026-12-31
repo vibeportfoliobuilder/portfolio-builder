@@ -3,3 +3,4 @@ source: made up
 items:
 - {ticker: MILL, kind: stock, country: DE}
 - {ticker: BRIK, kind: stock, country: US}
+- {ticker: RCPT, kind: stock, country: GB}

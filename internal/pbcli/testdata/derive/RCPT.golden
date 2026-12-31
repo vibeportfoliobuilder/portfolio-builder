@@ -1,0 +1,188 @@
+as_of: "RUN-DATE"
+ticker: RCPT
+isin: US0000000003
+name: Test Receipt
+sector: Technology
+industry: Software
+country: GB
+dividend_currency: USD
+price: 25
+price_currency: USD
+price_as_of: "2030-03-01"
+market_cap_usd_m: 5000
+yield_pct: 6
+dividend_growth_pct:
+  1y: 22.5
+  3y: 13.7
+  5y: 8.01
+  10y: null
+payout_note: 'n/a (loss): trailing-twelve-month earnings at or below zero; safety
+  is judged on the cash-flow payout; one-off loss quarter 2029-09-30 (net income -240)
+  among three profitable ones'
+fcf_payout_pct: 60
+debt_to_fcf: 9
+price_cagr_pct:
+  1y: null
+  5y: null
+  10y: -4
+n_a:
+  dividend_growth_pct.10y: no history
+  max_drawdown_pct: no history
+  price_cagr_pct.1y: no history
+  price_cagr_pct.5y: no history
+  total_return_pct.1y: not fetched
+  total_return_pct.5y: not fetched
+  total_return_pct.10y: not fetched
+dividend_safety:
+  earned: 13
+  scoreable: 45
+  basis: EARNINGS_AND_CASH
+  pillars:
+  - name: payout coverage
+    earned: 8
+    available: 30
+    measured:
+    - payout against earnings
+    - payout against free cash flow
+  - name: balance sheet
+    earned: 1
+    available: 7
+    measured:
+    - debt against equity
+    unscored:
+    - net debt against operating earnings
+    - interest cover
+  - name: cash generation
+    earned: 4
+    available: 8
+    measured:
+    - free cash flow against the dividend
+    unscored:
+    - free cash flow against revenue
+  - name: dividend record
+    earned: 0
+    available: 0
+    unscored:
+    - consecutive years of rises
+    - consecutive years of payments
+  - name: business quality
+    earned: 0
+    available: 0
+    unscored:
+    - return on invested capital
+    - operating margin
+  - name: recession behaviour
+    earned: 0
+    available: 0
+    unscored:
+    - beta
+    - what it did in past corrections
+  caps:
+  - name: a cut in the last ten years
+    ceiling: 40
+    applied: false
+  - name: a payout above everything it is paid out of
+    ceiling: 35
+    applied: false
+  factors:
+    cash_flow_to_debt: 0.5
+    yield: 6
+    dividend_growth_5y: 8.01
+    cash_flow_basis: THREE_YEAR_AVERAGE_FREE_CASH_FLOW
+  ten_year_record: false
+  note: 'no dividend score: only 45 of the hundred points could be scored, below the
+    55 it needs; the pillars name what the data does not state'
+streak_years: {}
+rules:
+  group: GOAT
+  groups:
+  - GOAT
+  - Yielder
+  group_basis: 5y dividend CAGR
+  group_notes:
+  - Grower needs a mega or large cap (is mid)
+  reit: false
+  financial: false
+  cap_band: mid
+  withholding:
+    country: GB
+    rate_pct: 0
+    tier: S
+  net_yield_pct: 6
+  safe_dividend: fail
+  checks:
+  - name: growth_1y
+    status: pass
+    value: 22.5
+    limit: '>= 0%'
+  - name: growth_3y
+    status: pass
+    value: 13.7
+    limit: '>= 0%'
+  - name: growth_5y
+    status: pass
+    value: 8.01
+    limit: '>= 0%'
+  - name: payout
+    status: pass
+    value: 60
+    limit: < 75% of free cash flow (loss year)
+    note: 'earnings payout n/a (loss): trailing-twelve-month earnings at or below
+      zero; one-off loss quarter 2029-09-30 (net income -240) among three profitable
+      ones; judged on the free-cash-flow payout'
+  - name: debt_to_fcf
+    status: fail
+    value: 9
+    limit: < 4
+  - name: cover
+    status: pass
+    value: 1.67
+    limit: '>= 1.2x'
+total_return_flags:
+- name: R1b
+  status: flag
+  value: -4
+  limit: yield >= 5% needs a 10y price CAGR >= -2%
+  note: 'high yield with a falling price: needs a reason to hold'
+- name: R3
+  status: pass
+  value: 14.01
+  limit: net yield + 5y dividend CAGR >= 7%
+data_gaps:
+- 'pb repair: the latest quarter''s total debt 0 is 0.00× the 2029-12-31 balance''s
+  1000 with no matching fall in cash (the vendor''s newest quarter often lacks its
+  long-term debt); the TTM uses 1000'
+- 'pb derive: US-numbered line of a GB company (ADR): country and withholding follow
+  the issuer, not the listing''s US'
+- 'pb derive: no dividend ledger (an ADR at Eulerpool); yield 6% is TTM cash dividends
+  paid 300 m / 200 m shares = 1.5 per share, growth from fiscal-year dividends paid
+  per share'
+yoc_path:
+  net_yield_pct: 6
+  growth_pct: 6.01
+  growth_basis: 0.75 × the lowest dividend CAGR (5y 8.01%, 3y 13.7%) = 6.01%
+  years_pct:
+  - 6
+  - 6.36
+  - 6.74
+  - 7.15
+  - 7.58
+  - 8.03
+  - 8.52
+  - 9.03
+  - 9.57
+  - 10.15
+ttm_used:
+  revenue: 2000
+  net_income: -40
+  total_debt: 1000
+  net_debt: 1000
+  dividends_paid: -300
+coverage:
+  grade: C
+  reasons:
+  - no human_view.yaml
+  - 'financial_data.yaml: 4 annual years in years[] (fewer than 5)'
+  - 'derived.yaml data_gaps: 2 touch the statements or dividends (first: pb repair:
+    the latest quarter''s total debt 0 is 0.00× the 2029-12-31 balance''s 1000 with
+    n…)'

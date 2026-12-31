@@ -1,0 +1,29 @@
+# A made-up depositary receipt: no dividend ledger, so the dividend is the cash paid per share.
+as_of: "2030-03-01"
+source: eulerpool
+isin: US0000000003
+ticker: RCPT
+currency: USD
+price_currency: USD
+identity: {name: Test Receipt, country: US, sector: Technology, industry: Software}
+price: {current: 25, price_as_of: "2030-03-01", market_cap: 5000, cagr_10y: -4}
+ratios: {payout_ratio: -750, fcf_payout_ratio: 60, debt_to_fcf: 9, debt_to_equity: 3}
+ttm: {period: TTM, period_end: "2029-12-31", statements: {revenue: 2000, net_income: -40, dividends_paid: -300, total_debt: 0}}
+years:
+- {period: FY, fiscal_year: 2024, period_end: "2024-12-31", statements: {dividends_paid: -210}}
+- {period: FY, fiscal_year: 2026, period_end: "2026-12-31", statements: {dividends_paid: -220}}
+- {period: FY, period_end: "2028-12-31", statements: {dividends_paid: -252}}
+- {period: FY, fiscal_year: 2029, period_end: "2029-12-31", statements: {dividends_paid: -294, total_debt: 1000, fcf: 500, revenue: 2000}}
+quarters:
+- {period: Q1, period_end: "2029-03-31", statements: {net_income: 60}}
+- {period: Q2, period_end: "2029-06-30", statements: {net_income: 70}}
+- {period: Q3, period_end: "2029-09-30", statements: {net_income: -240}}
+- {period: Q4, period_end: "2029-12-28", statements: {net_income: 70}}
+- {period: Q4, period_end: "2029-12-31", statements: {net_income: 70}}
+shares:
+  outstanding: 200
+  share_count_trend:
+  - {period: "2024", shares: 210}
+  - {period: "2026", shares: 220}
+  - {period: "2028", shares: 210}
+  - {period: "2029", shares: 200}

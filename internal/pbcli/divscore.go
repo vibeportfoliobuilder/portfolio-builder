@@ -20,6 +20,8 @@ func scoreInput(d eulerpool.Dossier, out Derived, ed *EdgarDoc, bench []returns.
 	in := divscore.Input{REIT: reit, ScoreYear: now.Year(), Yield: out.YieldPct, DividendGrowth5: out.DividendGrowth["5y"]}
 	h := d.Dividends
 	in.PaysDividend = h != nil && ((h.TTMPerShare != nil && *h.TTMPerShare > 0) || (h.Yield != nil && *h.Yield > 0))
+	// No ledger, but cash dividends paid (cashDividend): the company pays one.
+	in.PaysDividend = in.PaysDividend || h == nil && out.YieldPct != nil && *out.YieldPct > 0
 	r := d.Ratios
 	in.PayoutEarnings, in.PayoutFCF = lossIsWorst(r.PayoutRatio), lossIsWorst(r.FCFPayoutRatio)
 	if reit {
