@@ -99,6 +99,51 @@ func TestEveryFigureOfALondonStock(t *testing.T) {
 	}
 }
 
+// The vendor's London ledger mixes pence and pounds, and so do its yearly totals and now and then its prices.
+func TestALondonLedgerPartlyInPence(t *testing.T) {
+	clean := londonStock()
+	clean["equity/dividends"] = `[{"period":"2024-05-10","dividend":0.12},{"period":"2025-06-26","dividend":0.05},{"period":"2025-10-10","dividend":0.04},{"period":"2026-06-10","dividend":0.06}]`
+	clean["equity/dividends-by-fy"] = `[{"fiscal_year_end":"2024-12-31","total_dividends_per_fy":0.12,"dividend_count":1,"expected_freq":2,"fully_paid":"YES"},{"fiscal_year_end":"2025-12-31","total_dividends_per_fy":0.09,"dividend_count":2,"expected_freq":2,"fully_paid":"YES"},{"fiscal_year_end":"2026-12-31","total_dividends_per_fy":0.06,"dividend_count":1,"expected_freq":2,"fully_paid":"NO"}]`
+	mixed := londonStock()
+	mixed["equity/dividends"] = `[{"period":"2024-05-10","dividend":12},{"period":"2025-06-26","dividend":5},{"period":"2025-10-10","dividend":0.04},{"period":"2026-06-10","dividend":6}]`
+	mixed["equity/dividends-by-fy"] = `[{"fiscal_year_end":"2024-12-31","total_dividends_per_fy":12,"dividend_count":1,"expected_freq":2,"fully_paid":"YES"},{"fiscal_year_end":"2025-12-31","total_dividends_per_fy":5.04,"dividend_count":2,"expected_freq":2,"fully_paid":"YES"},{"fiscal_year_end":"2026-12-31","total_dividends_per_fy":6,"dividend_count":1,"expected_freq":2,"fully_paid":"NO"}]`
+	fetch := func(body map[string]string) *Dossier {
+		t.Helper()
+		d, err := answers(t, body).Fetch(context.Background(), "TST")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	want, got := fetch(clean), fetch(mixed)
+	if yamlOf(t, got.Dividends) != yamlOf(t, want.Dividends) || yamlOf(t, got.Ratios) != yamlOf(t, want.Ratios) || val(got.Dividends.TTMPerShare) != "0.15" {
+		t.Errorf("%s\nwant\n%s", yamlOf(t, got.Dividends), yamlOf(t, want.Dividends))
+	}
+	gaps := func(d *Dossier) string { return strings.Join(d.DataGaps, "\n") }
+	if !strings.Contains(gaps(got), "3 dividend payments were in pence") || strings.Contains(gaps(want), "in pence") {
+		t.Errorf("%s", gaps(got))
+	}
+	// Months of prices left in pounds are put on the unit of the others first, so no right payment is divided.
+	mixed["charting/ohlcv"] = candles(calNow, append(append(repeat(100, 200), repeat(20, 3.2)...), 410)...)
+	if d := fetch(mixed); yamlOf(t, d.Dividends) != yamlOf(t, want.Dividends) || d.Price.MonthlyCloses["2026-05"] != 3.2 || !strings.Contains(gaps(d), "20 monthly closes") {
+		t.Errorf("%v\n%s\n%s", d.Price.MonthlyCloses["2026-05"], yamlOf(t, d.Dividends), gaps(d))
+	}
+	// A renewal of the dividends alone repairs them against the stored prices, and drops the old note with them.
+	old := fetch(mixed)
+	d, err := answers(t, mixed).Refresh(context.Background(), old, []string{SectionDividends})
+	if err != nil || yamlOf(t, d.Dividends) != yamlOf(t, want.Dividends) || strings.Count(gaps(d), "in pence against") != 1 {
+		t.Errorf("%v\n%s\n%s", err, yamlOf(t, d.Dividends), gaps(d))
+	}
+	// Elsewhere nothing is divided.
+	euro := map[string]string{}
+	for k, v := range mixed {
+		euro[k] = strings.ReplaceAll(strings.ReplaceAll(v, `"GBP"`, `"EUR"`), "TST.L", "TST.DE")
+	}
+	if d := fetch(euro); d.Dividends.ByFY[0].Total != 12 || strings.Contains(gaps(d), "in pence") {
+		t.Errorf("%+v", d.Dividends)
+	}
+}
+
 func TestPenceAndPoundsInOneSeries(t *testing.T) {
 	closes := func(vs ...float64) []Close {
 		var out []Close

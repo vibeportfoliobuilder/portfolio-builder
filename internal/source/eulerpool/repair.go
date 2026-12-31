@@ -3,7 +3,8 @@ package eulerpool
 // repair.go - corrections for vendor artifacts (pershare.go has the per-share cross-checks); the
 // first three the scenario analyst fixed by hand in the first live run. Repair works on a stored dossier in memory (pb derive), never on the file:
 //   - a half-year reporter's TTM block sums four half-years, so every flow is doubled (TEP, ADM, GFI);
-//   - the dividend ledger repeats one payment a day apart in another unit (0.066 and 0.09 for one UK name);
+//   - the dividend ledger repeats one payment a day apart in another unit (0.066 and 0.09 for one UK name),
+//     while a payment of another size beside the regular one is a special and stays;
 //   - a company that moved to interim payments has its latest year halved by the vendor's
 //     frequency normalisation (BNP 5.80 read as 2.90, a "-60.7%" cut).
 
@@ -125,25 +126,38 @@ func fyOf(d *Dossier, ex string) int {
 	return t.Year()
 }
 
-// dedupePayments drops a payment made within a week of the one before it (the same dividend
-// repeated, often in another unit), from the ledger, the fiscal-year totals and the TTM, then
-// recomputes the streaks and CAGRs.
+// sameDividend reports two amounts that can be one dividend: about equal, or in two currencies of a
+// similar size (up to 1.6 apart), or either of those with one in pence. Any other pair a few days apart
+// is a regular dividend and a special.
+func sameDividend(a, b float64) bool {
+	r := max(a, b) / min(a, b)
+	return r <= 1.6 || r >= 100/1.6 && r <= 100*1.6
+}
+
+// dedupePayments drops a payment made within a week of another that can be the same dividend (repeated,
+// often in another unit), from the ledger, the fiscal-year totals and the TTM, then recomputes the
+// streaks and CAGRs. One of another size is kept, and noted.
 func dedupePayments(d *Dossier) []string {
 	h := d.Dividends
 	var keep []Payment
 	var dropped []Payment
+	var notes []string
 	for _, p := range h.Payments {
-		if n := len(keep); n > 0 && daysBetween(keep[n-1].ExDate, p.ExDate) <= 7 {
+		near := func(q Payment) bool { return daysBetween(q.ExDate, p.ExDate) <= 7 }
+		if slices.ContainsFunc(keep, func(q Payment) bool { return near(q) && sameDividend(q.DPS, p.DPS) }) {
 			dropped = append(dropped, p)
 			continue
+		}
+		if n := len(keep); n > 0 && near(keep[n-1]) {
+			notes = append(notes, fmt.Sprintf("pb repair: the dividend ledger has two payments of different size within a week (ex %s, %g and ex %s, %g): both are counted, as a regular dividend and a special; check the company's announcement",
+				keep[n-1].ExDate, keep[n-1].DPS, p.ExDate, p.DPS))
 		}
 		keep = append(keep, p)
 	}
 	if len(dropped) == 0 {
-		return nil
+		return notes
 	}
 	h.Payments = keep
-	var notes []string
 	lastEx, _ := parseDay(h.LastExDate)
 	from := day(lastEx.AddDate(0, 0, -ttmWindowDays))
 	for _, p := range dropped {

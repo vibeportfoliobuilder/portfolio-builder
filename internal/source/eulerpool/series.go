@@ -202,6 +202,47 @@ func repairPence(ps []Payment, cs []Close) int {
 	return n
 }
 
+// ledgerToPounds is repairPence on the vendor's ledger, against the stored monthly closes; it returns the
+// ex-dates of the payments it changed.
+func ledgerToPounds(ledger []Dividend, closes map[string]float64) []string {
+	var cs []Close
+	for m, c := range closes {
+		cs = append(cs, Close{Month: m, Close: c})
+	}
+	slices.SortFunc(cs, func(a, b Close) int { return strings.Compare(a.Month, b.Month) })
+	alignUnits(cs) // a file stored before pb ep fetch aligned them
+	var changed []string
+	for i, p := range ledger {
+		ps := []Payment{{ExDate: p.ExDate, DPS: p.Amount.V}}
+		if repairPence(ps, cs) == 1 {
+			ledger[i].Amount.V = ps[0].DPS
+			changed = append(changed, p.ExDate)
+		}
+	}
+	return changed
+}
+
+// yearInPounds sums a fiscal year's payments from the repaired ledger when one of them was in pence (the
+// vendor's total adds pence to pounds); n is 0 for a year with none, whose total stands.
+func yearInPounds(ledger []Dividend, inPence []string, r FYDividend) (total float64, n int) {
+	end, ok := parseDay(day10(r.FYEnd))
+	if !ok {
+		return 0, 0
+	}
+	from, to := day(end.AddDate(-1, 0, 0)), day(end)
+	in := func(ex string) bool { return day10(ex) > from && day10(ex) <= to }
+	if !slices.ContainsFunc(inPence, in) {
+		return 0, 0
+	}
+	for _, p := range ledger {
+		if in(p.ExDate) {
+			total += p.Amount.V
+			n++
+		}
+	}
+	return *round(&total, 6), n
+}
+
 // calendarCAGR is the dividend CAGR over 1, 3, 5 and 10 years from calendar-year totals, the
 // current (partial) year left out.
 func calendarCAGR(ps []Payment, year int) map[string]*float64 {

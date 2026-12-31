@@ -379,7 +379,7 @@ func (c *Client) Fetch(ctx context.Context, id string) (*Dossier, error) {
 	c.fetchPrice(ctx, s, isin, ov, scale, now)
 	c.fetchRatios(ctx, s, isin, ov, scale)
 	c.fetchAnalyst(ctx, s, isin, prof.Country, scale, now)
-	c.fetchDividends(ctx, s, isin, ov.Ticker, now)
+	c.fetchDividends(ctx, s, isin, ov.Ticker, scale, now)
 	c.fetchOwnership(ctx, s, isin, prof)
 	c.fetchInsider(ctx, s, isin, prof.Country, now)
 	finishRatios(d)
@@ -582,7 +582,13 @@ func (c *Client) fetchPrice(ctx context.Context, s *fetchState, isin string, ov 
 	if n := len(o.T); n > 0 && o.T[n-1].OK {
 		p.AsOf = day(time.Unix(int64(o.T[n-1].V), 0).UTC())
 	}
-	p.fromCloses(monthlyCloses(o, scale))
+	months := monthlyCloses(o, scale)
+	if scale != 1 {
+		if n := alignUnits(months); n > 0 {
+			s.gap("eulerpool: %d monthly closes of the daily prices jumped about 100x against the next month (pence and pounds mixed); they were rescaled to the latest unit", n)
+		}
+	}
+	p.fromCloses(months)
 }
 
 // fromCloses sets the monthly map and the 1/5/10-year price CAGRs to the current price.
@@ -764,7 +770,8 @@ func (c *Client) fetchAnalyst(ctx context.Context, s *fetchState, isin, country 
 }
 
 // fetchDividends summarises the ledger and the per-FY totals; specials are not flagged by the vendor.
-func (c *Client) fetchDividends(ctx context.Context, s *fetchState, isin, ticker string, now time.Time) {
+// scale is not 1 for a London line quoted in pence, whose ledger mixes pence and pounds.
+func (c *Client) fetchDividends(ctx context.Context, s *fetchState, isin, ticker string, scale float64, now time.Time) {
 	pays, err := c.Dividends(ctx, isin)
 	s.soft(ctx, "dividend ledger", err)
 	if errors.Is(err, ErrEstimated) {
@@ -785,6 +792,10 @@ func (c *Client) fetchDividends(ctx context.Context, s *fetchState, isin, ticker
 		return
 	}
 	slices.SortFunc(ledger, func(a, b Dividend) int { return strings.Compare(a.ExDate, b.ExDate) })
+	var inPence []string // the ex-dates of the payments that were in pence
+	if scale != 1 {
+		inPence = ledgerToPounds(ledger, s.d.Price.MonthlyCloses)
+	}
 	h := &DividendHistory{Currency: s.d.Currency, LedgerSpan: year4(ledger[0].ExDate) + ".." + year4(ledger[len(ledger)-1].ExDate), LastExDate: ledger[len(ledger)-1].ExDate}
 	// The ledger lags payments by weeks, so the trailing year ends at the last ex-date, not today.
 	lastEx, _ := parseDay(h.LastExDate)
@@ -814,6 +825,9 @@ func (c *Client) fetchDividends(ctx context.Context, s *fetchState, isin, ticker
 			continue
 		}
 		t := FYTotal{FiscalYear: y, Total: *round(&r.Total.V, 6), Count: int(r.Count.V), FullyPaid: r.FullyPaid == "YES"}
+		if sum, n := yearInPounds(ledger, inPence, r); n > 0 {
+			t.Total, t.Count = sum, n
+		}
 		if fr := r.ExpectedFreq.V; r.ExpectedFreq.OK && fr > 0 && t.Count > 0 && t.Count != int(fr) && t.FullyPaid {
 			t.Normalised = round(f(t.Total/float64(t.Count)*fr), 6)
 		}
@@ -823,6 +837,9 @@ func (c *Client) fetchDividends(ctx context.Context, s *fetchState, isin, ticker
 		}
 	}
 	slices.SortFunc(h.ByFY, func(a, b FYTotal) int { return a.FiscalYear - b.FiscalYear })
+	if n := len(inPence); n > 0 {
+		s.gap("eulerpool: %d dividend payments were in pence against a GBP price (over a quarter of the price); divided by 100, and their fiscal years summed again from the ledger", n)
+	}
 	streaks(h)
 	s.d.Dividends = h
 	s.vendorGap(gapSpecial)

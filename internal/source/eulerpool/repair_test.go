@@ -147,6 +147,34 @@ func TestARepeatedPaymentIsDropped(t *testing.T) {
 	}
 }
 
+// A special paid within a week of the regular dividend is a payment of its own; the same dividend in another
+// unit (a currency, pence for pounds) is not.
+func TestASpecialBesideARegularPaymentIsKept(t *testing.T) {
+	dates := slices.Insert(slices.Clone(fourADay), 5, "2029-03-02")
+	for _, tc := range []struct {
+		dps  float64
+		kept bool
+	}{{0.5, false}, {0.51, false}, {0.8, false}, {0.32, false}, {0.31, true}, {50, false}, {68, false}, {0.005, false}, {0.81, true}, {2.5, true}, {5, true}, {0.1, true}, {30, true}, {100, true}} {
+		d := payer(4, dates, 4, 5)
+		h := d.Dividends
+		h.Payments[5].DPS, h.ByFY[1].Total, h.TTMPerShare = tc.dps, 2+tc.dps, f(2+tc.dps)
+		notes := dedupePayments(d)
+		if kept := len(h.Payments) == 9 && h.ByFY[1].Count == 5 && val(h.TTMPerShare) == num(2+tc.dps); kept != tc.kept || !kept && (len(h.Payments) != 8 || val(h.TTMPerShare) != "2") {
+			t.Errorf("%g beside 0.5: %+v", tc.dps, h)
+		}
+		if len(notes) != 1 || strings.Contains(notes[0], "repeats a payment") == tc.kept || strings.Contains(notes[0], "both are counted") != tc.kept {
+			t.Errorf("%g: %q", tc.dps, notes)
+		}
+	}
+	// The regular one, a special and the regular one again in another currency: only the last is a repeat.
+	d := payer(4, slices.Insert(slices.Clone(dates), 6, "2029-03-03"), 4, 6)
+	d.Dividends.Payments[5].DPS, d.Dividends.Payments[6].DPS = 5, 0.6
+	d.Dividends.ByFY[1].Total, d.Dividends.TTMPerShare = 7.6, f(7.6)
+	if notes := dedupePayments(d); len(notes) != 2 || val(d.Dividends.TTMPerShare) != "7" || d.Dividends.ByFY[1].Total != 7 || len(d.Dividends.Payments) != 9 {
+		t.Errorf("%q %+v", notes, d.Dividends)
+	}
+}
+
 func TestWhichFiscalYearAPaymentIsIn(t *testing.T) {
 	june := &Dossier{Years: []Period{period("2029-06-30", Statements{})}}
 	for _, tc := range []struct {

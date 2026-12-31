@@ -160,7 +160,7 @@ func (c *Client) Refresh(ctx context.Context, old *Dossier, sections []string) (
 	}
 	if want[SectionDividends] {
 		d.Dividends, d.VendorSafety = nil, nil
-		c.fetchDividends(ctx, s, isin, ticker, now)
+		c.fetchDividends(ctx, s, isin, ticker, scale, now)
 	} else if d.Dividends != nil && want[SectionPrice] {
 		// The yield is the trailing dividends over the price just renewed.
 		h := *d.Dividends
