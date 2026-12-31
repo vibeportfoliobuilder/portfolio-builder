@@ -1,0 +1,34 @@
+# A made-up American warehouse REIT: judged on its FFO; no price history but the connector's.
+as_of: "2030-03-01"
+source: eulerpool
+isin: US0000000002
+ticker: BRIK
+currency: USD
+price_currency: USD
+identity: {name: Test Brick, country: US, sector: Real Estate, industry: "REIT - Industrial"}
+price: {current: 80, price_as_of: "2030-03-01", market_cap: 8000}
+ratios: {pe: 40, roe: -2, roic: 5, op_margin: 30, debt_to_equity: 1.2, payout_ratio: 200, fcf_payout_ratio: -90, ocf_payout_ratio: 80, debt_to_fcf: 20}
+years:
+- {period: FY, fiscal_year: 2027, period_end: "2027-12-31", statements: {revenue: 900, fcf: -100, dividends_paid: 380, op_income: 250, d_and_a: 240, net_debt: 3000, total_debt: 3100, net_income: 180}}
+- {period: FY, fiscal_year: 2028, period_end: "2028-12-31", statements: {revenue: 1000, fcf: -120, dividends_paid: 400, op_income: 290, d_and_a: 260, net_debt: 3100, total_debt: 3200, net_income: 190}}
+- {period: FY, fiscal_year: 2029, period_end: "2029-12-31", statements: {revenue: 1100, fcf: -150, dividends_paid: 420, op_income: 330, d_and_a: 270, net_debt: 3300, total_debt: 3400, net_income: 210}}
+dividend_history:
+  currency: USD
+  payments_per_year: 4
+  ttm_per_share: 4.4
+  yield: 5.5
+  payment_years: 9
+  no_cut_years: 9
+  increase_streak_years: 8
+  cagr_1y: 5
+  cagr_3y: 5
+  cagr_5y: 6
+  by_fy:
+  - {fiscal_year: 2028, total: 4, count: 4, fully_paid: true}
+  - {fiscal_year: 2029, total: 4.2, count: 4, fully_paid: true}
+  payments:
+  - {ex_date: "2029-03-10", dps: 1.05}
+  - {ex_date: "2029-06-10", dps: 1.05}
+  - {ex_date: "2029-09-10", dps: 1.05}
+  - {ex_date: "2029-12-10", dps: 1.1}
+shares: {outstanding: 100}

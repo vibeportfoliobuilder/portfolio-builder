@@ -1,0 +1,9 @@
+as_of: "2030-02"
+source: made up
+price_cagr_pct: {1y: 9, 10y: 6}
+total_return_pct: {1y: 7, 5y: 8, 10y: 10}
+dividend_growth_pct: {}
+n_a: {dividend_growth_pct.10y: no history}
+max_drawdown_pct: -31.5
+max_drawdown_from: "2028-03"
+max_drawdown_to: "2028-09"

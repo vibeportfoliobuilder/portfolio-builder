@@ -1,0 +1,9 @@
+as_of: "2030-03-01"
+source: made up
+cik: 1
+name: Test Brick
+filings: []
+ffo:
+- {period_end: "2030-12-31", ffo_millions: 700}
+- {period_end: "2028-12-31", ffo_millions: 500}
+- {period_end: "2027-12-31", ffo_millions: 450}

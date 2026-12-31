@@ -1,0 +1,184 @@
+as_of: "RUN-DATE"
+ticker: BRIK
+isin: US0000000002
+name: Test Brick
+sector: Real Estate
+industry: REIT - Industrial
+country: US
+dividend_currency: USD
+price: 80
+price_currency: USD
+price_as_of: "2030-03-01"
+market_cap_usd_m: 8000
+yield_pct: 5.5
+dividend_growth_pct:
+  1y: 5
+  3y: 5
+  5y: 6
+  10y: null
+payout_pct: 200
+fcf_payout_pct: -90
+ocf_payout_pct: 80
+ffo_payout_pct: 80
+debt_to_fcf: 20
+pe: 40
+price_cagr_pct:
+  1y: null
+  5y: null
+  10y: null
+n_a:
+  dividend_growth_pct.10y: no history
+  price_cagr_pct.1y: no history
+  price_cagr_pct.5y: no history
+  price_cagr_pct.10y: no history
+  total_return_pct.1y: not fetched
+  total_return_pct.5y: not fetched
+  total_return_pct.10y: not fetched
+dividend_safety:
+  safety: 62.5
+  band: Safe
+  earned: 45
+  scoreable: 72
+  basis: FUNDS_FROM_OPERATIONS
+  pillars:
+  - name: payout coverage
+    earned: 12
+    available: 15
+    measured:
+    - payout against funds from operations
+    unscored:
+    - payout against adjusted funds from operations
+  - name: balance sheet
+    earned: 10
+    available: 17
+    measured:
+    - net debt against operating earnings
+    - debt against equity
+    unscored:
+    - interest cover
+  - name: cash generation
+    earned: 9
+    available: 15
+    measured:
+    - funds from operations against the dividend
+    - funds from operations against revenue
+  - name: dividend record
+    earned: 6
+    available: 15
+    measured:
+    - consecutive years of rises
+    - consecutive years of payments
+  - name: business quality
+    earned: 8
+    available: 10
+    measured:
+    - return on invested capital
+    - operating margin
+  - name: recession behaviour
+    earned: 0
+    available: 0
+    unscored:
+    - beta
+    - what it did in past corrections
+  caps:
+  - name: a cut in the last ten years
+    ceiling: 40
+    applied: false
+  - name: a payout above everything it is paid out of
+    ceiling: 35
+    applied: false
+  factors:
+    cash_flow_to_debt: 0.2059
+    return_on_equity: 5
+    yield: 5.5
+    dividend_growth_5y: 6
+    return_basis: RETURN_ON_INVESTED_CAPITAL
+    cash_flow_basis: FUNDS_FROM_OPERATIONS
+  ten_year_record: false
+streak_years:
+  increase: 8
+  no_cut: 9
+  payment: 9
+streak_at_least:
+  payment: reaches the start of the ledger, FY2028
+rules:
+  group: GOAT
+  groups:
+  - GOAT
+  - Yielder
+  group_basis: 5y dividend CAGR
+  reit: true
+  financial: false
+  cap_band: mid
+  withholding:
+    country: US
+    rate_pct: 25
+    tier: B
+  net_yield_pct: 4.13
+  safe_dividend: fail
+  checks:
+  - name: growth_1y
+    status: pass
+    value: 5
+    limit: '>= 0%'
+  - name: growth_3y
+    status: pass
+    value: 5
+    limit: '>= 0%'
+  - name: growth_5y
+    status: pass
+    value: 6
+    limit: '>= 0%'
+  - name: payout
+    status: pass
+    value: 80
+    limit: < 85% of FFO
+    note: REIT, on EDGAR FFO
+  - name: debt_to_fcf
+    status: fail
+    value: 20
+    limit: < 4
+  - name: cover
+    status: pass
+    value: 1.25
+    limit: '>= 1.2x'
+total_return_flags:
+- name: R1b
+  status: needs_look
+  limit: yield >= 5% needs a 10y price CAGR >= -2%
+  note: no 10-year price CAGR
+- name: R3
+  status: pass
+  value: 10.13
+  limit: net yield + 5y dividend CAGR >= 7%
+data_gaps:
+- 'pb derive: the payment streak of 9 years reaches the start of the ledger, FY2028:
+  read it as at least 9'
+yoc_path:
+  net_yield_pct: 4.13
+  growth_pct: 3.75
+  growth_basis: 0.75 × the lowest dividend CAGR (5y 6%, 3y 5%) = 3.75%
+  years_pct:
+  - 4.13
+  - 4.28
+  - 4.45
+  - 4.61
+  - 4.79
+  - 4.96
+  - 5.15
+  - 5.34
+  - 5.54
+  - 5.75
+max_drawdown_pct: -40
+max_drawdown_from: 2029-11
+max_drawdown_to: 2029-12
+max_drawdown_source: 'broker.yaml: price_history (made up, adjusted: splits), 4 month-end
+  closes 2029-10 to 2030-01'
+coverage:
+  grade: C
+  reasons:
+  - no human_view.yaml
+  - 'financial_data.yaml: 3 annual years in years[] (fewer than 5)'
+  - 'derived.yaml data_gaps: 1 touch the statements or dividends (first: pb derive:
+    the payment streak of 9 years reaches the start of the ledger, FY2028: read it
+    …)'

@@ -1,0 +1,12 @@
+as_of: "2030-03-01"
+source: Test Broker
+instrument: {id: i-brik, symbol: BRIK, name: Test Brick, currency: USD}
+price_history:
+  source: made up
+  adjusted: splits
+  closes:
+  - {date: "2029-10-31", close: 90}
+  - {date: "2029-11-10", close: 95}
+  - {date: "2029-11-30", close: 100}
+  - {date: "2029-12-31", close: 60}
+  - {date: "2030-01-31", close: 75}

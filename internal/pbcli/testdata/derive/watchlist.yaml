@@ -1,0 +1,5 @@
+as_of: "2030-03-01"
+source: made up
+items:
+- {ticker: MILL, kind: stock, country: DE}
+- {ticker: BRIK, kind: stock, country: US}

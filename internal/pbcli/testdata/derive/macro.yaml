@@ -1,0 +1,6 @@
+as_of: "2030-03-01"
+source: made up
+fx:
+- {pair: EUR/XTS, rate: 2, as_of: "2030-02-28"}
+- {pair: GBP/XTS, rate: 2.5, as_of: "2030-02-28"}
+- {pair: USD/XTS, rate: 1.6, as_of: "2030-02-28"}

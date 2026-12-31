@@ -1,0 +1,44 @@
+# A made-up German mill: euros throughout, a full ledger with one cut (2026), profits every year.
+as_of: "2030-03-01"
+source: eulerpool
+isin: DE0000000001
+ticker: MILL
+currency: EUR
+price_currency: EUR
+identity: {name: Test Mill, country: de, sector: Industrials, industry: Milling}
+price: {current: 50, price_as_of: "2030-03-01", market_cap: 40000, cagr_1y: 3, cagr_5y: 4, monthly_closes: {"2028-01": 40, "2028-02": 45.5, "2028-03": 42, "2028-04": 47.5, "2028-05": 44, "2028-06": 49.5, "2028-07": 46, "2028-08": 51.5, "2028-09": 48, "2028-10": 44.5, "2028-11": 50, "2028-12": 46.5, "2029-01": 52, "2029-02": 48.5, "2029-03": 54, "2029-04": 50.5, "2029-05": 56, "2029-06": 52.5, "2029-07": 49, "2029-08": 54.5, "2029-09": 51, "2029-10": 56.5, "2029-11": 53, "2029-12": 58.5, "2030-01": 55, "2030-02": 60.5}}
+ratios: {pe: 12.5, pegy: 1.1, roe: 18, roic: 12, op_margin: 16, debt_to_equity: 0.8, payout_ratio: 50, fcf_payout_ratio: 40, ocf_payout_ratio: 30, debt_to_fcf: 3}
+ttm:
+  period: TTM
+  period_end: "2029-12-31"
+  statements: {revenue: 20000, op_income: 3200, net_income: 3200, eps_diluted: 4, total_debt: 12000, net_debt: 8000, fcf: 4000, dividends_paid: 1600}
+years:
+- {period: FY, fiscal_year: 2026, period_end: "2026-12-31", statements: {revenue: 17000, fcf: 9000, d_and_a: 700, dividends_paid: 1300, total_debt: 12000, assets: 40000}}
+- {period: FY, fiscal_year: 2027, period_end: "2027-12-31", statements: {revenue: 18000, fcf: 3000, d_and_a: 750, dividends_paid: 1400, total_debt: 12000, assets: 41000}}
+- {period: FY, fiscal_year: 2028, period_end: "2028-12-31", statements: {revenue: 19000, fcf: 3600, d_and_a: 780, dividends_paid: 1500, total_debt: 12000, assets: 42000}}
+- {period: FY, fiscal_year: 2029, period_end: "2029-12-31", statements: {revenue: 20000, fcf: 4200, d_and_a: 800, dividends_paid: 1600, total_debt: 12000, assets: 43000}}
+dividend_history:
+  currency: EUR
+  payments_per_year: 1
+  ttm_per_share: 2
+  yield: 4
+  payment_years: 12
+  no_cut_years: 3
+  increase_streak_years: 3
+  cagr_1y: 5.26
+  cagr_3y: 7.72
+  cagr_5y: 1.92
+  last_ex_date: "2029-05-10"
+  by_fy:
+  - {fiscal_year: 2024, total: 1.8, count: 1, fully_paid: true}
+  - {fiscal_year: 2025, total: 1.9, count: 1, fully_paid: true}
+  - {fiscal_year: 2026, total: 1.6, count: 1, fully_paid: true}
+  - {fiscal_year: 2027, total: 1.7, count: 1, fully_paid: true}
+  - {fiscal_year: 2028, total: 1.9, count: 1, fully_paid: true}
+  - {fiscal_year: 2029, total: 2, count: 1, fully_paid: true}
+  payments:
+  - {ex_date: "2026-05-10", dps: 1.6}
+  - {ex_date: "2027-05-10", dps: 1.7}
+  - {ex_date: "2028-05-10", dps: 1.9}
+  - {ex_date: "2029-05-10", dps: 2}
+shares: {outstanding: 800}
