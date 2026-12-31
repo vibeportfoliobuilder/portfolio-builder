@@ -278,11 +278,15 @@ func (e *env) screenDraft(nStocks, nFunds int, include ...string) (ScreenDoc, er
 		}
 		st := pack.Active().Strategy
 		limit := st.MaxPayoutPct
+		why := ""
 		if v.REIT {
 			limit = st.MaxREITPayoutPct
+		} else if strings.EqualFold(strings.TrimSpace(s.Sector), "real estate") && st.MaxREITPayoutPct != nil {
+			// The screener has no finer sector than this, and most of its dividend payers are REITs.
+			limit, why = st.MaxREITPayoutPct, " (max_reit_payout_pct: the screener says only Real Estate)"
 		}
 		if limit != nil && s.PayoutPct != nil && *s.PayoutPct >= *limit {
-			c.Flags = append(c.Flags, fmt.Sprintf("payout %.0f%% >= %.0f%%", *s.PayoutPct, *limit))
+			c.Flags = append(c.Flags, fmt.Sprintf("payout %.0f%% >= %.0f%%%s", *s.PayoutPct, *limit, why))
 		}
 		if cap, ok := st.CurrencyIncomeCapPct[strings.ToUpper(s.Currency)]; ok {
 			c.Flags = append(c.Flags, fmt.Sprintf("%s income (portfolio cap %g%%)", strings.ToUpper(s.Currency), cap))

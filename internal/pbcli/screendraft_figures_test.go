@@ -114,3 +114,37 @@ func TestAScreenRowsYieldOnCost(t *testing.T) {
 		}
 	}
 }
+
+// The public screener says "Real Estate", never "REIT": the draft judges such a payout on the REIT limit and
+// says so, and leaves the withholding as it is, because not every real-estate company is a REIT.
+func TestARealEstatePayoutIsOnTheREITLimit(t *testing.T) {
+	t.Cleanup(packtest.Activate)
+	data := t.TempDir()
+	writeData(t, data, map[string]string{"screen/stocks.yaml": `rows:
+- {ticker: PLOW, currency: USD, country: US, sector: Real Estate, yield_pct: 5.5, payout_pct: 84.9}
+- {ticker: PHIG, currency: USD, country: US, sector: Real Estate, yield_pct: 5.4, payout_pct: 85}
+- {ticker: PIND, currency: USD, country: US, sector: Industrials, yield_pct: 5.3, payout_pct: 80}
+`})
+	flags := func() map[string]string {
+		doc, err := (&env{data: data, now: nowUTC}).screenDraft(0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, c := range doc.Stocks {
+			got[c.Ticker] = fmt.Sprintf("%s %v", opt(c.WithholdingPct), c.Flags)
+		}
+		return got
+	}
+	got := flags()
+	if got["PLOW"] != "25 []" || got["PHIG"] != "25 [payout 85% >= 85% (max_reit_payout_pct: the screener says only Real Estate)]" || got["PIND"] != "25 [payout 80% >= 75%]" {
+		t.Errorf("%v", got)
+	}
+	// Without a REIT limit in the strategy the general one stands.
+	bare := pack.Active()
+	bare.Strategy.MaxREITPayoutPct = nil
+	pack.Use(bare)
+	if got := flags(); got["PLOW"] != "25 [payout 85% >= 75%]" {
+		t.Errorf("%v", got)
+	}
+}
