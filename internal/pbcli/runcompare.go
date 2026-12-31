@@ -435,12 +435,10 @@ var versionRe = regexp.MustCompile(`^(.+)\.([ab])\.md$`)
 // resolve finds a file or folder: under the data folder first, then as given (a sandbox copy's
 // data/runs/<date>). Nothing under a secrets folder is read.
 func (e *env) resolve(arg string) (string, error) {
-	for _, part := range strings.Split(filepath.ToSlash(filepath.Clean(arg)), "/") {
-		if part == "secrets" {
+	for _, p := range []string{e.path(arg), e.path("runs", arg), arg} {
+		if holdsSecrets(p) {
 			return "", fmt.Errorf("%s: a secrets folder is never read", arg)
 		}
-	}
-	for _, p := range []string{e.path(arg), e.path("runs", arg), arg} {
 		if _, err := os.Stat(p); err == nil {
 			return p, nil
 		}

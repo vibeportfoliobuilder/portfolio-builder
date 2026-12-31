@@ -5,7 +5,6 @@ package pbcli
 
 import (
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -69,7 +68,7 @@ Example:
   pb portfolio solve data/runs/<date>/solve_balanced.yaml --out data/runs/<date>/allocation_balanced.yaml --md`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			b, err := os.ReadFile(args[0])
+			b, err := readGiven(args[0])
 			if err != nil {
 				return err
 			}

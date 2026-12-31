@@ -390,7 +390,7 @@ func (e *env) readMarkdownUnder(rel string) ([]byte, string, error) {
 	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return nil, "", fmt.Errorf("%s: give a path under the data folder", rel)
 	}
-	if strings.Split(filepath.ToSlash(clean), "/")[0] == "secrets" {
+	if holdsSecrets(e.path(clean)) {
 		return nil, "", fmt.Errorf("%s: data/secrets is never read", rel)
 	}
 	if !strings.HasSuffix(strings.ToLower(clean), ".md") {

@@ -8,6 +8,7 @@ package pbcli
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
@@ -63,6 +64,8 @@ func (e *env) mergedDoc(ticker string) (any, error) {
 		kind = kindETF
 	}
 	mi, notes := e.mergeInputs(kind, t, e.vendorDossier(kind, t))
+	broken := e.brokenNotes(kind, t, notes)
+	notes = append(broken, slices.DeleteFunc(notes, func(s string) bool { return slices.Contains(broken, s) })...)
 	v := mergedView{Ticker: t, Notes: notes, Sources: map[string]dossier.Origin{}}
 	if l, ok := dossier.Dividends(mi, dividendYearsNeeded(pack.Active().Strategy)); ok {
 		h := l.History
@@ -131,6 +134,9 @@ func (e *env) mergedDoc(ticker string) (any, error) {
 		v.Sources["connector"] = dossier.Origin{Source: mi.ConnectorFile, Kind: dossier.Connector}
 	}
 	if len(v.Sources) == 0 {
+		if len(broken) > 0 {
+			return nil, fmt.Errorf("%s: no source has a dossier block; %s", t, strings.Join(broken, "; "))
+		}
 		return nil, fmt.Errorf("%s: no source has a dossier block (financial_data.yaml, edgar_facts.yaml or a connector's)", t)
 	}
 	b, err := docfmt.MarshalYAML(v)

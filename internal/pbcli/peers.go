@@ -268,7 +268,7 @@ Examples:
 			if path == "" {
 				path = e.path("runs", r, "peer_inputs.yaml")
 			}
-			b, err := os.ReadFile(path)
+			b, err := readGiven(path)
 			if err != nil {
 				return fmt.Errorf("%w (write the cited peer list to data/runs/%s/peer_inputs.yaml)", err, r)
 			}

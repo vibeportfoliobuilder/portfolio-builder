@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/pack"
 	"math"
-	"os"
 	"slices"
 	"strings"
 
@@ -496,7 +495,7 @@ Example:
   pb watchlist from-picks data/runs/<date>/picks/<date>.json --run <date>`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			b, err := os.ReadFile(args[0])
+			b, err := readGiven(args[0])
 			if err != nil {
 				return err
 			}

@@ -205,8 +205,13 @@ func (e *env) facts(ticker, kind string, n int) factsDoc {
 	}
 	if err != nil {
 		d.Note = unavailable + ": no " + d.File
+		if exists(d.File) {
+			d.Note = unavailable + ": " + d.File + " cannot be read"
+		}
 		return d
 	}
+	// Eulerpool's file alone is read field by field, so one odd field does not put it out of use.
+	d.Notes = slices.DeleteFunc(d.Notes, func(s string) bool { return strings.HasPrefix(s, "financial_data.yaml"+brokenMark) })
 	d.Currency, _ = dig(v, "currency").(string)
 	d.Units, _ = dig(v, "units").(string)
 	all := vendor.rows
@@ -416,7 +421,7 @@ func gates(all []factYear, ttm *factYear) map[string]factGate {
 func factsMarkdown(d factsDoc) string {
 	var b strings.Builder
 	if d.Note != "" {
-		fmt.Fprintf(&b, "## %s\n\n%s\n\n", d.Ticker, d.Note)
+		fmt.Fprintf(&b, "## %s\n\n%s\n\n", d.Ticker, strings.Join(append([]string{d.Note}, d.Notes...), "\n"))
 		return b.String()
 	}
 	fmt.Fprintf(&b, "## %s (%s, %s)\n\nUnits: %s\n\n", d.Ticker, d.File, d.Currency, d.Units)

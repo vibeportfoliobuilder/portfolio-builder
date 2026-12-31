@@ -42,6 +42,11 @@ func (e *env) ledgerDir(ticker string) string {
 func (e *env) dataFiles() []string {
 	var out []string
 	_ = filepath.WalkDir(e.data, func(p string, d fs.DirEntry, err error) error {
+		if err == nil {
+			if skip, ok := skipSecrets(d); ok {
+				return skip
+			}
+		}
 		if err != nil || d.IsDir() {
 			return nil
 		}

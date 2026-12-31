@@ -38,6 +38,7 @@ func (e *env) connectorBlocks(kind, ticker string) (broker.Blocks, string, []str
 	}
 	file := broker.File
 	var b broker.Blocks
+	var notes []string
 	got := false
 	if f := dossierSources[strings.ToLower(pack.Active().Broker.Key)]; f != nil {
 		bl, err := f(e.data, kind, ticker)
@@ -51,14 +52,18 @@ func (e *env) connectorBlocks(kind, ticker string) (broker.Blocks, string, []str
 	if !got {
 		if kind == kindETF {
 			var f broker.ETF
-			if ok, _ := e.readYAML(&f, dir, ticker, broker.File); ok {
+			ok, err := e.readYAML(&f, dir, ticker, broker.File)
+			if ok {
 				b = f.Blocks()
 			}
+			notes = append(notes, brokenNote(broker.File, err)...)
 		} else {
 			var s broker.Stock
-			if ok, _ := e.readYAML(&s, dir, ticker, broker.File); ok {
+			ok, err := e.readYAML(&s, dir, ticker, broker.File)
+			if ok {
 				b = s.Blocks()
 			}
+			notes = append(notes, brokenNote(broker.File, err)...)
 		}
 	}
 	issues := b.Check()
@@ -75,11 +80,38 @@ func (e *env) connectorBlocks(kind, ticker string) (broker.Blocks, string, []str
 			b.PriceHistory = &c
 		}
 	}
-	var notes []string
 	for _, s := range issues {
 		notes = append(notes, file+": "+s)
 	}
 	return b, file, notes
+}
+
+// brokenMark is in the note of a file that is there but cannot be used.
+const brokenMark = " is not used: the file is broken"
+
+// brokenNote names a file that could not be read; a missing one gives no error and no note.
+func brokenNote(file string, err error) []string {
+	if err == nil {
+		return nil
+	}
+	return []string{file + brokenMark + " (not valid YAML, or a field of the wrong kind); fetch or write it again"}
+}
+
+// brokenNotes are the notes about broken files among notes, with financial_data.yaml's first: the
+// other source that then gives the figures must not look like the usual one.
+func (e *env) brokenNotes(kind, ticker string, notes []string) []string {
+	var out []string
+	if kind != kindETF {
+		var d eulerpool.Dossier
+		_, err := e.readYAML(&d, "stocks", ticker, "financial_data.yaml")
+		out = brokenNote("financial_data.yaml", err)
+	}
+	for _, n := range notes {
+		if strings.Contains(n, brokenMark) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // mergeInputs gathers one name's sources for the merge: its connector blocks, edgar_facts.yaml
@@ -89,9 +121,11 @@ func (e *env) mergeInputs(kind, ticker string, vendor *eulerpool.Dossier) (dossi
 	in := dossier.Inputs{Connector: b, ConnectorFile: file, Vendor: vendor, AsOf: e.now().UTC()}
 	if kind != kindETF {
 		var f edgar.FactsDoc
-		if ok, _ := e.readYAML(&f, "stocks", ticker, edgarFactsFile); ok {
+		ok, err := e.readYAML(&f, "stocks", ticker, edgarFactsFile)
+		if ok {
 			in.SEC = &f
 		}
+		notes = append(notes, brokenNote(edgarFactsFile, err)...)
 	}
 	o, err := dossier.LoadOrder(e.data)
 	if err != nil {

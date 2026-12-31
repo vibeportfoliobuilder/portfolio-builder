@@ -50,6 +50,11 @@ func streakGap(kind string, years int, why string) string {
 func (e *env) mergeDerive(t target, d *eulerpool.Dossier, out *Derived, in *rules.Input) {
 	mi, notes := e.mergeInputs(kindStock, t.Ticker, d)
 	if mi.OnlyVendor() {
+		for _, n := range notes {
+			if strings.Contains(n, brokenMark) {
+				out.DataGaps = append(out.DataGaps, "pb derive: "+n)
+			}
+		}
 		return
 	}
 	out.Sources = map[string]dossier.Origin{}

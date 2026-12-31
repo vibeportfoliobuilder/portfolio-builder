@@ -393,14 +393,18 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 	}
 	var ed EdgarDoc
 	var edp *EdgarDoc
-	if ok, _ := e.readYAML(&ed, "stocks", t.Ticker, "edgar.yaml"); ok {
+	if ok, err := e.readYAML(&ed, "stocks", t.Ticker, "edgar.yaml"); err != nil {
+		out.DataGaps = append(out.DataGaps, "pb derive: "+brokenNote("edgar.yaml", err)[0])
+	} else if ok {
 		out.FFOPayoutPct = ffoPayout(d, ed)
 		in.FFOPayoutPct = out.FFOPayoutPct
 		edp = &ed
 	}
 	var hv HumanView
 	var hvp *HumanView
-	if ok, _ := e.readYAML(&hv, "stocks", t.Ticker, "human_view.yaml"); ok {
+	if ok, err := e.readYAML(&hv, "stocks", t.Ticker, "human_view.yaml"); err != nil {
+		out.DataGaps = append(out.DataGaps, "pb derive: "+brokenNote("human_view.yaml", err)[0])
+	} else if ok {
 		hvp = &hv
 	}
 	if hvp != nil && hv.IsCovered() {

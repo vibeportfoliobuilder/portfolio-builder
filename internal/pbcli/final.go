@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/pack"
 	"math"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -49,7 +48,7 @@ type FinalLine struct {
 // readDBDoc reads a JSON or YAML document as the ArtifactData tool or the page's download saves it:
 // either the fields themselves or wrapped in {data: {...}}.
 func readDBDoc(path string, v any) error {
-	b, err := os.ReadFile(path)
+	b, err := readGiven(path)
 	if err != nil {
 		return err
 	}

@@ -138,7 +138,7 @@ func (e *env) readUnder(rel string) (any, error) {
 	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return nil, fmt.Errorf("%s: give a path under the data folder", rel)
 	}
-	if first := strings.Split(filepath.ToSlash(clean), "/")[0]; first == "secrets" {
+	if holdsSecrets(e.path(clean)) {
 		return nil, fmt.Errorf("%s: data/secrets is never read by pb get", rel)
 	}
 	var v any
@@ -180,6 +180,9 @@ func (e *env) getWatchlist(name, only string, fields []string) error {
 		v, err := e.readUnder(filepath.Join(dir, dirName(it.Ticker), name))
 		if err != nil {
 			r.Error = "no " + name
+			if fileExists(e.path(dir, dirName(it.Ticker), name)) {
+				r.Error = name + " cannot be read"
+			}
 			rows = append(rows, r)
 			continue
 		}

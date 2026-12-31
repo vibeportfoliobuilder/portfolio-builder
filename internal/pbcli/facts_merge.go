@@ -52,7 +52,8 @@ var factFields = []struct {
 // a scale the connector does not state cannot stand beside another source's: they are used only when
 // they are the only ones, and unscaled says so.
 func (e *env) factSources(t string, vendor factSource) (srcs []factSource, notes []string, unscaled bool) {
-	mi, _ := e.mergeInputs(kindStock, t, e.vendorDossier(kindStock, t))
+	mi, read := e.mergeInputs(kindStock, t, e.vendorDossier(kindStock, t))
+	notes = e.brokenNotes(kindStock, t, read)
 	all := dossier.AllStatements(mi)
 	for _, s := range all {
 		switch {

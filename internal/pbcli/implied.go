@@ -505,7 +505,7 @@ Examples:
 			}
 			var sf *ScenarioFile
 			if scenarios != "" {
-				b, err := os.ReadFile(scenarios)
+				b, err := readGiven(scenarios)
 				if err != nil {
 					return err
 				}

@@ -64,6 +64,9 @@ Typical run:
 		// active before any command runs. With neither file the active set is left as it is (the
 		// made-up example packs and an empty strategy, or the tests' own).
 		PersistentPreRunE: func(*cobra.Command, []string) error {
+			if holdsSecrets(e.data) {
+				return fmt.Errorf("--data %s: a secrets folder is never read, nor a data folder inside one", e.data)
+			}
 			_, errCfg := os.Stat(filepath.Join(e.data, "config.yaml"))
 			_, errStr := os.Stat(filepath.Join(e.data, pack.StrategyFile))
 			if errCfg != nil && errStr != nil {

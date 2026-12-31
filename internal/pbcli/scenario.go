@@ -9,7 +9,6 @@ import (
 	"cmp"
 	"fmt"
 	"math"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -395,7 +394,7 @@ Examples:
 				if len(args) > 0 || len(caseArgs) > 0 {
 					return fmt.Errorf("use either --file or tickers with --case, not both")
 				}
-				b, err := os.ReadFile(file)
+				b, err := readGiven(file)
 				if err != nil {
 					return err
 				}
