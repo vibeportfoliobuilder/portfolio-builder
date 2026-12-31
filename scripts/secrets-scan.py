@@ -46,6 +46,7 @@ PATTERNS = [
 ]
 
 ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$")
+QUOTED = re.compile(r"""(['"])(.*?)\1(?:\s+#.*)?$""")
 
 
 def env_values(path):
@@ -58,8 +59,9 @@ def env_values(path):
                 if not m or line.lstrip().startswith("#"):
                     continue
                 key, val = m.group(1), m.group(2)
-                if len(val) >= 2 and val[0] == val[-1] and val[0] in "'\"":
-                    val = val[1:-1]
+                q = QUOTED.match(val)
+                if q:
+                    val = q.group(2)
                 elif " #" in val:
                     val = val.split(" #", 1)[0].rstrip()
                 if len(val) >= MIN_ENV_LEN:
@@ -117,8 +119,12 @@ class Scanner:
         out = []
         path, line_no = label, 0
         hunk = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-        for line in text.splitlines():
+        # Only "\n" ends a line of a diff: what follows a lone "\r" has no "+" of its own.
+        for line in text.split("\n"):
             if line.startswith("+++ "):
+                # A file's header, or an added line that starts with "++ ": scanned either way.
+                for kind, key in self.scan_line(line[1:]):
+                    out.append((kind, key, "%s:%d" % (path, line_no)))
                 p = line[4:].strip()
                 path = p[2:] if p.startswith("b/") else p
                 continue
