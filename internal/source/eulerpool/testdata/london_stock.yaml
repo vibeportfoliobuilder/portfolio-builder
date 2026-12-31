@@ -1,0 +1,237 @@
+# The file pb ep fetch writes for the made-up London stock of fetch_figures_test.go, each figure checked by hand.
+as_of: "2026-11-03"
+fetched: "2026-11-03"
+source: eulerpool
+isin: GB0000000001
+ticker: TST.L
+currency: GBP
+price_currency: GBP
+units: Monetary amounts in millions of GBP; prices and per-share figures in GBP; share
+  counts in millions; margins, yields, growth, returns and payout in percent; multiples
+  unitless.
+identity:
+  name: Test Works
+  country: GB
+  employees: 12
+  aaqs: 7
+data_gaps:
+- 'eulerpool: LSE prices are quoted in GBX (pence); price, 52-week range, market cap,
+  monthly closes and price targets were divided by 100 to GBP'
+- 'eulerpool: analyst price target last updated 2026-07-06'
+- 'eulerpool: non-US analyst estimates and price targets froze in Feb–Mar 2026; treat
+  them as that date''s view'
+- 'eulerpool: the vendor dividend-safety snapshot is dated 2026-02-03, its payout
+  fields are empty and its growth-year count unreliable; only score and rating are
+  carried'
+- 'eulerpool (vendor-wide, full text in data/vendor_gaps.yaml): no Altman Z; annual
+  balance sheet mis-mapped (lines from the quarter-end); no special-dividend flag'
+price:
+  current: 4
+  price_as_of: "2026-11-01"
+  52_week_high: 4.5
+  52_week_low: 3
+  market_cap: 200
+  cagr_1y: 25
+  cagr_5y: 9.86
+  cagr_10y: 7.18
+ratios:
+  pe: 20
+  ps: 1.6
+  pb: 2
+  pegy: 1.45
+  pegy_basis: pe / (eps cagr FY2025 actual to FY2027 estimate 10.0% + yield 3.8%)
+  roe: 12.5
+  roa: 5
+  roic: 8
+  gross_margin: 41.23
+  op_margin: 21.5
+  net_margin: 10.1
+  debt_to_equity: 0.76
+  dividend_yield: 3.75
+  payout_ratio: 50
+  fcf_payout_ratio: 41.67
+  ocf_payout_ratio: 25
+  debt_to_fcf: 3
+analyst:
+  target_high: 5
+  target_low: 3.8
+  target_mean: 4.4
+  target_median: 4.5
+  analysts: 5
+  target_as_of: "2026-07-06"
+  estimates:
+  - fiscal_year: 2026
+    revenue: 130
+    revenue_analysts: 4
+    ebit: 26
+    eps: 0.21
+    eps_low: 0.2
+    eps_high: 0.22
+    eps_analysts: 3
+  - fiscal_year: 2027
+    eps: 0.242
+  - fiscal_year: 2028
+    eps: 0.3
+ttm:
+  period: TTM
+  period_end: "2026-06-30"
+  statements:
+    revenue: 125
+    gross_profit: 62
+    op_income: 25
+    net_income: 10
+    eps_diluted: 0.2
+    assets: 210
+    liabilities: 125
+    equity: 100
+    cash_and_st_inv: 6
+    total_debt: 36
+    net_debt: 30
+    ocf: 20
+    capex: -8
+    fcf: 12
+    dividends_paid: 5
+years:
+- period: "2024"
+  fiscal_year: 2024
+  period_end: "2024-12-31"
+  statements:
+    revenue: 100
+    eps_diluted: 0.19
+    diluted_shares: 51
+    cash_and_st_inv: 3
+    total_debt: 23
+    net_debt: 20
+- period: "2025"
+  fiscal_year: 2025
+  period_end: "2025-12-31"
+  valuation:
+    pe: 18.12
+    ps: 2
+  statements:
+    revenue: 120
+    gross_profit: 60
+    op_income: 24
+    net_income: 10
+    eps_diluted: 0.2
+    diluted_shares: 50
+    d_and_a: 6
+    assets: 200
+    liabilities: 120
+    equity: 80
+    cash_and_st_inv: 8
+    total_debt: 30
+    net_debt: 22
+    ocf: 18
+    capex: -6
+    fcf: 12
+    dividends_paid: 5
+    stock_issued_net: -2
+quarters:
+- period: H2
+  period_end: "2025-12-31"
+  statements:
+    revenue: 60
+    assets: 200
+    liabilities: 120
+    equity: 80
+    cash_and_st_inv: 8
+    total_debt: 30
+    net_debt: 22
+- period: 2026 Q2
+  period_end: "2026-06-30"
+  statements:
+    revenue: 70
+    net_income: 6
+    assets: 210
+    liabilities: 125
+    equity: 100
+    cash_and_st_inv: 6
+    total_debt: 36
+    net_debt: 30
+    ocf: 9
+    fcf: 7
+dividend_history:
+  currency: GBP
+  payments_per_year: 2
+  ttm_per_share: 0.15
+  yield: 3.75
+  payment_years: 2
+  no_cut_years: 1
+  increase_streak_years: 1
+  cagr_1y: 12.5
+  ledger_span: 2023..2026
+  last_ex_date: "2026-06-10"
+  by_fy:
+  - fiscal_year: 2024
+    total: 0.12
+    count: 3
+    normalised_total: 0.08
+    fully_paid: true
+  - fiscal_year: 2025
+    total: 0.09
+    count: 2
+    fully_paid: true
+  - fiscal_year: 2026
+    total: 0.06
+    count: 1
+    fully_paid: false
+  payments:
+  - ex_date: "2025-06-26"
+    dps: 0.05
+  - ex_date: "2025-10-10"
+    pay_date: "2025-11-01"
+    dps: 0.04
+  - ex_date: "2026-06-10"
+    pay_date: "2026-07-01"
+    dps: 0.06
+vendor_dividend_safety:
+  score: 61
+  rating: Safe
+  as_of: "2026-02-03"
+shares:
+  outstanding: 50
+  share_count_trend:
+  - period: "2024-12-31"
+    shares: 51
+  - period: "2025-12-31"
+    shares: 50
+  top_holders:
+  - name: Big
+    pct: 5.68
+    shares: 2
+    change: -2
+    as_of: "2026-06-30"
+  - name: Small
+    pct: 1
+insider_transactions:
+  source: EU insider notifications
+  latest_date: "2026-09-01"
+  buys_12m: 1
+  sells_12m: 1
+  buy_value_12m: 3500
+  sell_value_12m: 800
+  recent:
+  - date: "2026-09-01"
+    name: A
+    role: CEO
+    type: buy
+    shares: 1000
+    price: 3.5
+    value: 3500
+  - date: "2026-03-01"
+    name: D
+    type: grant
+    shares: 10
+  - date: "2026-02-01"
+    name: B
+    type: sell
+    shares: -200
+    price: 4
+    value: -800
+  - date: "2025-09-01"
+    name: C
+    type: buy
+    shares: 9
+    price: 1
+    value: 9
