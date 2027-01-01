@@ -19,6 +19,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/rules"
+	"github.com/vibeportfoliobuilder/portfolio-builder/internal/source/eulerpool"
 )
 
 // reviewBaselineFile is the run's own record of each name as the run saw it, written by pb report
@@ -291,6 +292,11 @@ func (e *env) thenFromHistory(t, dir, run string) BaselineName {
 	fd, _ := e.readUnder(filepath.Join(dir, t, "financial_data.yaml"))
 	if p := numAt(fd, "price.monthly_closes."+run[:7]); p != nil {
 		b.Price, b.PriceSource = p, "financial_data.yaml price.monthly_closes."+run[:7]+" (the run month's close)"
+		var d eulerpool.Dossier
+		if ok, _ := e.readYAML(&d, dir, t, "financial_data.yaml"); ok && dir == "stocks" && d.ClosesApart() {
+			b.Price = nil
+			b.PriceSource += ", not read: the closes are in another unit or currency than price.current"
+		}
 	}
 	b.PriceCurrency, _ = dig(fd, "price_currency").(string)
 	runDay, err := time.Parse("2006-01-02", run)

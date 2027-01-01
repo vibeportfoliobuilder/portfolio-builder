@@ -196,6 +196,19 @@ func stockReturns(ctx context.Context, cl *eulerpool.Client, isin string, scale 
 	if f.YieldPct == nil {
 		setNA(&f, "yield_pct", returns.NoDividend)
 	}
+	if s.PaymentsCurrency != "" {
+		// A dividend in one currency is not reinvested at, nor divided by, a price in another.
+		for _, y := range returns.Horizons {
+			if k := returns.Key(y); f.TotalReturn[k] != nil {
+				delete(f.TotalReturn, k)
+				setNA(&f, "total_return_pct."+k, returns.TwoCurrencies)
+			}
+		}
+		f.YieldPct = nil
+		setNA(&f, "yield_pct", returns.TwoCurrencies)
+		f.Notes = append([]string{fmt.Sprintf("eulerpool: the closes are in %s and the dividends in %s: no yield and no total return", s.Currency, s.PaymentsCurrency)}, s.Gaps...)
+		return f, nil
+	}
 	f.Notes = append(append([]string{returns.TotalReturnNote}, f.Notes...), s.Gaps...)
 	return f, nil
 }

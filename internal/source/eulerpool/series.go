@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vibeportfoliobuilder/portfolio-builder/internal/core"
 )
 
 // StockSeries is one stock's monthly closes, its full dividend ledger and the per-fiscal-year
@@ -26,12 +28,16 @@ type StockSeries struct {
 	DividendCAGR map[string]*float64
 	// NoCutYears and IncreaseYears are the streaks from fully paid fiscal years (the Stable groups).
 	NoCutYears, IncreaseYears int
-	Gaps                      []string
+	// Currency is what the vendor states for the closes, PaymentsCurrency a stated one of the payments that
+	// differs from it: then no yield and no total return can be read from the two. "" is not stated, or the same.
+	Currency, PaymentsCurrency string
+	Gaps                       []string
 }
 
 // StockSeries reads charting/ohlcv (11 years, the dossier's own window so a same-day fetch is
 // a cache hit), equity/dividends and equity/dividends-by-fy. scale converts the quote unit
-// (0.01 for an LSE line quoted in pence); the ledger is already in the currency.
+// (0.01 for an LSE line quoted in pence) where the vendor does not state one; the ledger is already in
+// the currency.
 func (c *Client) StockSeries(ctx context.Context, isin string, scale float64) (*StockSeries, error) {
 	if scale == 0 {
 		scale = 1
@@ -49,7 +55,9 @@ func (c *Client) StockSeries(ctx context.Context, isin string, scale float64) (*
 	if err != nil {
 		return nil, err
 	}
-	out.Closes = monthlyCloses(o, scale)
+	ccy, factor := closesUnit(o, scale)
+	out.Currency = ccy
+	out.Closes = monthlyCloses(o, factor)
 	if n := alignUnits(out.Closes); n > 0 {
 		out.Gaps = append(out.Gaps, fmt.Sprintf("eulerpool: %d monthly closes jumped about 100x against the next month (pence and pounds mixed); they were rescaled to the latest unit", n))
 	}
@@ -75,6 +83,9 @@ func (c *Client) StockSeries(ctx context.Context, isin string, scale float64) (*
 	for _, p := range pays {
 		if p.Amount.OK && p.Amount.V > 0 && p.ExDate != "" {
 			out.Payments = append(out.Payments, Payment{ExDate: day10(p.ExDate), PayDate: p.PayDate, DPS: *round(&p.Amount.V, 6)})
+			if c, _ := core.CurrencyOf(p.Currency); c != "" && ccy != "" && c != ccy && day10(p.ExDate) >= out.Closes[0].Month {
+				out.PaymentsCurrency = c
+			}
 		}
 	}
 	slices.SortFunc(out.Payments, func(a, b Payment) int { return strings.Compare(a.ExDate, b.ExDate) })
@@ -82,7 +93,7 @@ func (c *Client) StockSeries(ctx context.Context, isin string, scale float64) (*
 		return out, nil
 	}
 	repaired := 0
-	if scale != 1 {
+	if (scale != 1 || factor != 1) && out.PaymentsCurrency == "" {
 		repaired = repairPence(out.Payments, out.Closes)
 		if repaired > 0 {
 			out.Gaps = append(out.Gaps, fmt.Sprintf("eulerpool: %d ledger payments were in pence against a GBP price (over a quarter of the price); divided by 100, and dividend growth recomputed from calendar years", repaired))
@@ -275,10 +286,10 @@ func alignUnits(cs []Close) int {
 			continue
 		}
 		switch r := cs[i].Close / next; {
-		case r > 30 && r < 300:
+		case r > hundredfold && r < 300:
 			cs[i].Close /= 100
 			n++
-		case r < 1.0/30 && r > 1.0/300:
+		case r < 1.0/hundredfold && r > 1.0/300:
 			cs[i].Close *= 100
 			n++
 		}

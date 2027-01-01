@@ -6,7 +6,9 @@ package eulerpool
 //   - the dividend ledger repeats one payment a day apart in another unit (0.066 and 0.09 for one UK name),
 //     while a payment of another size beside the regular one is a special and stays;
 //   - a company that moved to interim payments has its latest year halved by the vendor's
-//     frequency normalisation (BNP 5.80 read as 2.90, a "-60.7%" cut).
+//     frequency normalisation (BNP 5.80 read as 2.90, a "-60.7%" cut);
+//   - the monthly closes are in another unit or currency than the price, and the price growth ran from
+//     one to the other (units.go).
 
 import (
 	"fmt"
@@ -31,6 +33,7 @@ func Repair(d *Dossier) []string {
 	// After finishRatios, which would write the net-income figures back.
 	notes = append(notes, perShareEarnings(d)...)
 	notes = append(notes, checkDebtDrop(d)...)
+	notes = append(notes, repairPriceUnits(d)...)
 	return notes
 }
 

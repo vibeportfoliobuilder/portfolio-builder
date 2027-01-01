@@ -156,6 +156,14 @@ working. A count or figure where 0 is real is written whenever its block is pres
   the file is). A filer is resolved by ticker and by name (`edgar.Client.Resolve`), so a foreign
   private issuer is found whatever its ISIN says. Form 4 documents are kept in the raw cache: a filed
   form is never asked for twice.
+- `financial_data.yaml: price.monthly_closes_currency` (written by `pb ep fetch`): the currency the
+  vendor states for the closes, which are in the listing's unit while `price.current` is in the
+  company's reporting currency (a London line of a dollar reporter: closes in GBP, price in USD).
+  `eulerpool.Dossier.ClosesApart` says when the two differ (from this key, else the vendor ticker's
+  suffix); never read a close against the price there. `price.cagr_*` is then the closes' own growth,
+  `pb derive` corrects an older file's in `derived.yaml`, and takes `returns.yaml`'s figure where it
+  has one. `pb ep returns` states no yield or total return when the vendor states the dividends in
+  another currency than the closes (`n_a`: "two currencies").
 - `financial_data.yaml: sections_as_of` (written by `pb ep fetch --sections` / `--reported`):
   `{quarterly|annual|dividends|analyst|price|ratios|ownership|insider: <date>}`, the date each
   block was last renewed by a light refresh. The top-level `as_of` stays the date of the last full

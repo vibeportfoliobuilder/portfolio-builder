@@ -423,7 +423,7 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 	e.creditedCurrency(&out, t, ly)
 	e.mergeDerive(t, &d, &out, &in)
 	out.Rules = rules.Evaluate(in)
-	e.deriveReturns(&out, t.Ticker)
+	e.deriveReturns(&out, t.Ticker, d.ClosesApart())
 	e.deriveDrawdown(&out, d, ly, lyOK)
 	deriveFreshness(&out, d, ly, lyOK)
 	// No yield and no dividend history is no dividend (as for the n_a reasons), so R1b/R3 do not apply.
@@ -447,19 +447,21 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 	return out, nil
 }
 
-// deriveReturns adds pb ep returns' total return, and its price CAGRs where the dossier has none;
-// without returns.yaml the total return is "not fetched".
-func (e *env) deriveReturns(out *Derived, ticker string) {
+// deriveReturns adds pb ep returns' total return, and its price CAGRs where the dossier has none or has
+// them in another currency than its price (apart); without returns.yaml the total return is "not fetched".
+func (e *env) deriveReturns(out *Derived, ticker string, apart bool) {
 	var f returns.Figures
 	ok, _ := e.readYAML(&f, "stocks", ticker, "returns.yaml")
 	out.NA = map[string]string{}
 	if ok {
 		out.MaxDrawdownPct = f.MaxDrawdownPct
 	}
+	var taken []string
 	for _, y := range returns.Horizons {
 		k := returns.Key(y)
-		if ok && out.PriceCAGR[k] == nil && f.PriceCAGR[k] != nil {
+		if ok && (out.PriceCAGR[k] == nil || apart) && f.PriceCAGR[k] != nil {
 			out.PriceCAGR[k] = f.PriceCAGR[k]
+			taken = append(taken, k)
 		}
 		if out.PriceCAGR[k] == nil {
 			out.NA["price_cagr_pct."+k] = cmp.Or(f.NA["price_cagr_pct."+k], returns.NoHistory)
@@ -483,6 +485,10 @@ func (e *env) deriveReturns(out *Derived, ticker string) {
 		} else {
 			out.NA["total_return_pct."+k] = cmp.Or(f.NA["total_return_pct."+k], returns.NoHistory)
 		}
+	}
+	if apart && len(taken) > 0 {
+		out.DataGaps = append(out.DataGaps, fmt.Sprintf("pb derive: price_cagr_pct %s is returns.yaml's (%s): the closes in financial_data.yaml are in another unit or currency than its price",
+			strings.Join(taken, ", "), cmp.Or(f.Listing, "its closes alone")))
 	}
 	if ok {
 		out.ReturnsAsOf = f.AsOf

@@ -67,6 +67,9 @@ type Price struct {
 	CAGR10y   *float64 `yaml:"cagr_10y,omitempty"`
 	// MonthlyCloses maps "YYYY-MM" to that month's last close; YAML sorts the keys.
 	MonthlyCloses map[string]float64 `yaml:"monthly_closes,omitempty"`
+	// ClosesCurrency is the currency the vendor states for the closes (GBP for a line in pence, whose
+	// closes are divided by 100); it can differ from the price's. "" is not stated.
+	ClosesCurrency string `yaml:"monthly_closes_currency,omitempty"`
 }
 
 // Close is the last close of one month.
@@ -582,16 +585,27 @@ func (c *Client) fetchPrice(ctx context.Context, s *fetchState, isin string, ov 
 	if n := len(o.T); n > 0 && o.T[n-1].OK {
 		p.AsOf = day(time.Unix(int64(o.T[n-1].V), 0).UTC())
 	}
-	months := monthlyCloses(o, scale)
-	if scale != 1 {
+	ccy, factor := closesUnit(o, scale)
+	p.ClosesCurrency = ccy
+	months := monthlyCloses(o, factor)
+	if scale != 1 || factor != 1 {
 		if n := alignUnits(months); n > 0 {
 			s.gap("eulerpool: %d monthly closes of the daily prices jumped about 100x against the next month (pence and pounds mixed); they were rescaled to the latest unit", n)
 		}
 	}
+	quoted, priceCcy := p.Current != nil, s.d.PriceCurrency
 	p.fromCloses(months)
+	switch {
+	case !quoted && ccy != "" && priceCcy != "" && ccy != priceCcy:
+		p.Current = nil
+		s.gap("eulerpool: no quote, and the daily prices are in %s, not in %s: the price is missing", ccy, priceCcy)
+	case s.d.ClosesApart():
+		p.growth(months, months[len(months)-1].Close)
+		s.gap("eulerpool: the daily prices are in %s and the price in %s: the price growth is read from the monthly closes alone, in the listing's currency", cmp.Or(ccy, "another unit"), priceCcy)
+	}
 }
 
-// fromCloses sets the monthly map and the 1/5/10-year price CAGRs to the current price.
+// fromCloses sets the monthly map and the price growth to the current price.
 func (p *Price) fromCloses(months []Close) {
 	if len(months) == 0 {
 		return
@@ -606,12 +620,17 @@ func (p *Price) fromCloses(months []Close) {
 	if p.Current == nil {
 		p.Current = f(months[len(months)-1].Close)
 	}
+	p.growth(months, *p.Current)
+}
+
+// growth sets the 1/5/10-year price CAGRs from the closes to a price in the same unit.
+func (p *Price) growth(months []Close, to float64) {
 	cagr := func(years int) *float64 {
 		i := len(months) - 1 - 12*years
 		if i < 0 || months[i].Close <= 0 {
 			return nil
 		}
-		return round(f((math.Pow(*p.Current/months[i].Close, 1/float64(years))-1)*100), 2)
+		return round(f((math.Pow(to/months[i].Close, 1/float64(years))-1)*100), 2)
 	}
 	p.CAGR1y, p.CAGR5y, p.CAGR10y = cagr(1), cagr(5), cagr(10)
 }

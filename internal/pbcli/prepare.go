@@ -22,6 +22,7 @@ import (
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/agent/livetool"
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/docfmt"
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/pack"
+	"github.com/vibeportfoliobuilder/portfolio-builder/internal/source/eulerpool"
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/store"
 )
 
@@ -545,7 +546,11 @@ func (p *preparer) fields(rel string, fields []string, cmd, ticker string) strin
 	}
 	doc := &yaml.Node{Kind: yaml.MappingNode}
 	var missing, cuts []string
+	wrong := p.growthAcrossUnits(rel, ticker)
 	for _, f := range fields {
+		if wrong != "" && strings.HasPrefix(f, "price.cagr_") {
+			continue
+		}
 		x := dig(v, f)
 		if absent(x) {
 			missing = append(missing, f)
@@ -570,6 +575,7 @@ func (p *preparer) fields(rel string, fields []string, cmd, ticker string) strin
 			b.WriteString("```yaml\n" + string(y) + "```\n")
 		}
 	}
+	b.WriteString(wrong)
 	if len(missing) > 0 {
 		fmt.Fprintf(&b, "- %s (not in %s): %s\n", unavailable, rel, strings.Join(missing, ", "))
 	}
@@ -579,6 +585,20 @@ func (p *preparer) fields(rel string, fields []string, cmd, ticker string) strin
 	}
 	b.WriteString("\n")
 	return b.String()
+}
+
+// growthAcrossUnits is the line that stands for a stock file's price growth when it ran from a close to
+// a price in another unit or currency; "" when it did not.
+func (p *preparer) growthAcrossUnits(rel, ticker string) string {
+	t := dirName(ticker)
+	if rel != "stocks/"+t+"/financial_data.yaml" {
+		return ""
+	}
+	var d eulerpool.Dossier
+	if ok, err := p.e.readYAML(&d, "stocks", t, "financial_data.yaml"); !ok || err != nil || !d.GrowthAcrossUnits() {
+		return ""
+	}
+	return "- Not shown (price.cagr_1y, price.cagr_5y, price.cagr_10y): price.monthly_closes are in another unit or currency than price.current; read `./pb get " + ticker + " derived.yaml price_cagr_pct`\n"
 }
 
 // absent says a dug value is missing: nil, an empty list or map, or a list of nothing.

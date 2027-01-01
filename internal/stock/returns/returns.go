@@ -24,6 +24,8 @@ const (
 	Accumulating = "accumulating" // the fund reinvests inside; no distributions to grow
 	NoSource     = "no source"    // no vendor carries the figure
 	NotFetched   = "not fetched"  // pb ep returns has not run for the name
+	// TwoCurrencies: the dividends are in another currency than the closes, and data/ holds no FX history.
+	TwoCurrencies = "two currencies"
 )
 
 // Close is one month's last close; Month is "YYYY-MM".

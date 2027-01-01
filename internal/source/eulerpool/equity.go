@@ -50,6 +50,8 @@ type Dividend struct {
 	ExDate  string `json:"period"`
 	PayDate string `json:"payDate"`
 	Amount  Num    `json:"dividend"`
+	// Currency is the one the vendor states for the payment; "" when it states none.
+	Currency string `json:"currency"`
 }
 
 // FYDividend is one equity/dividends-by-fy row.
@@ -212,6 +214,8 @@ type OHLCV struct {
 	L []Num `json:"l"`
 	C []Num `json:"c"`
 	V []Num `json:"v"`
+	// Currency is the unit the candles are quoted in: GBX in London, EUR in Paris; "" when not stated.
+	Currency string `json:"currency"`
 }
 
 // LTM is equity/financials-ltm: trailing twelve months, money in millions.
@@ -350,7 +354,8 @@ func (c *Client) EUInsiders(ctx context.Context, id string) ([]EUInsider, error)
 	return v, c.getJSON(ctx, "equity/insider-trades-eu/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
-// OHLCV reads daily candles from..to; prices are in the listing's quote unit (GBX on LSE).
+// OHLCV reads daily candles from..to; prices are in the listing's quote unit (GBX on LSE), which Currency
+// states.
 func (c *Client) OHLCV(ctx context.Context, id string, from, to time.Time) (OHLCV, error) {
 	q := url.Values{"resolution": {"D"}, "from": {strconv.FormatInt(from.Unix(), 10)}, "to": {strconv.FormatInt(to.Unix(), 10)}}
 	path := "charting/ohlcv/" + seg(id)
