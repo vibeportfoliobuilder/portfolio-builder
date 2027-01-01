@@ -190,6 +190,7 @@ func (e *env) facts(ticker, kind string, n int) factsDoc {
 	d.Kind = kindStock
 	d.File = filepath.ToSlash(filepath.Join("stocks", t, "financial_data.yaml"))
 	v, err := e.readUnder(d.File)
+	v = e.dividendsByPriceDay(t, v)
 	var vendor factSource
 	if err == nil {
 		vendor = factSource{kind: dossier.Vendor, origin: dossier.Origin{Source: "financial_data.yaml years"}, rows: vendorYears(v, e.ledgerCcy(t)), ttm: e.factsTTM(t, v)}

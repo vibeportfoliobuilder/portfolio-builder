@@ -27,15 +27,16 @@ type Special struct {
 	Rule        string   `yaml:"rule" json:"rule"`
 }
 
-// Specials finds the special payments; nil when there are none (or too few payments to judge).
+// Specials finds the special payments; nil when there are none (or too few payments to judge). One that
+// has not gone ex by now only confirms a raise before it: it is never counted itself.
 func Specials(ps []Payment, now time.Time) *Special {
 	ps = sortedPayments(ps)
-	cut := now.AddDate(-SpecialYears, 0, 0).Format("2006-01-02")
+	cut, today := now.AddDate(-SpecialYears, 0, 0).Format("2006-01-02"), now.Format("2006-01-02")
 	var total float64
 	out := &Special{Rule: "a payment at least 2x the median of the other payments within two years of it, last 5 years"}
 	var specialSum float64
 	for i, p := range ps {
-		if p.ExDate < cut || p.Amount <= 0 {
+		if p.ExDate < cut || p.ExDate > today || p.Amount <= 0 {
 			continue
 		}
 		total += p.Amount

@@ -149,7 +149,9 @@ func connectorLedger(dp *broker.DividendPayments, source string, asOf time.Time)
 	slices.SortStableFunc(ps, func(a, b Payment) int { return strings.Compare(a.Date(), b.Date()) })
 	l := Ledger{Origin: metaOrigin(Connector, source, dp.Meta), Payments: ps, Currency: mode(ccy)}
 	start := cmp.Or(dp.From, ps[0].Date())
-	end := cmp.Or(dp.To, dp.AsOf, asOf.Format("2006-01-02"))
+	// A ledger that runs on to an announced payment still covers only the days up to its reading.
+	read := cmp.Or(dp.AsOf, asOf.Format("2006-01-02"))
+	end := min(cmp.Or(dp.To, read), read)
 	first, _ := strconv.Atoi(start[:min(4, len(start))])
 	last, _ := strconv.Atoi(end[:min(4, len(end))])
 	if first == 0 || last < first {
@@ -162,8 +164,8 @@ func connectorLedger(dp *broker.DividendPayments, source string, asOf time.Time)
 			FullyPaid: (y > first || start[min(4, len(start)):] <= "-01-31") && y < last}
 	}
 	for _, p := range ps {
-		if p.Currency != l.Currency {
-			continue // a row in another currency is not added to the year's total
+		if p.Currency != l.Currency || p.Date() > read {
+			continue // a row in another currency, or not paid yet, is not added to the year's total
 		}
 		y, _ := strconv.Atoi(p.Date()[:4])
 		if t := byYear[y]; t != nil {

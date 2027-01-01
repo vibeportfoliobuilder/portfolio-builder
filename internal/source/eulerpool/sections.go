@@ -16,28 +16,34 @@ import (
 const (
 	SectionQuarterly = "quarterly" // quarterly income, balance, cash flow + LTM: 4
 	SectionAnnual    = "annual"    // annual income, balance, cash flow: 3 (+ the quarterly balance sheet)
-	SectionDividends = "dividends" // dividends, dividends-by-fy, dividend-safety: 3
+	SectionDividends = "dividends" // desk/dividends, dividend-safety: 2 (+2, dividends and its by-fy, when the desk's cannot be used)
 	SectionAnalyst   = "analyst"   // estimates, price-target: 2
-	SectionPrice     = "price"     // overview, ohlcv: 2
+	SectionPrice     = "price"     // overview, candles: 2 (+1, ohlcv, when the candles are in another currency)
 	SectionRatios    = "ratios"    // metrics, valuation-history: 2
 	SectionOwnership = "ownership" // ownership, fund ownership: 2
 	SectionInsider   = "insider"   // Form 4 or EU insiders: 1
+	// The two that only --sections (or --only) asks for: a full fetch leaves them out, and a refresh keeps
+	// what the file has. Both are a second source with holes (segments.go).
+	SectionSegments = "segments" // revenue-segments: 1
+	SectionFilings  = "filings"  // events/filings: 1
 )
 
 // Sections are every section, in the order a refresh fetches them.
-var Sections = []string{SectionQuarterly, SectionAnnual, SectionPrice, SectionRatios, SectionAnalyst, SectionDividends, SectionOwnership, SectionInsider}
+var Sections = []string{SectionQuarterly, SectionAnnual, SectionPrice, SectionRatios, SectionAnalyst, SectionDividends, SectionOwnership, SectionInsider, SectionSegments, SectionFilings}
 
 // sectionRoutes are the route prefixes each section's data comes from, for its fetched date. The
 // quarterly balance sheet feeds the annual balance lines too.
 var sectionRoutes = map[string][]string{
 	SectionQuarterly: {string(IncomeQuarterly), string(BalanceQuarterly), string(CashQuarterly), "equity/financials-ltm/"},
 	SectionAnnual:    {string(IncomeAnnual), string(BalanceAnnual), string(CashflowAnnual), string(BalanceQuarterly)},
-	SectionDividends: {"equity/dividends/", "equity/dividends-by-fy/", "equity/dividend-safety/"},
+	SectionDividends: {"desk/dividends/", "equity/dividends/", "equity/dividends-by-fy/", "equity/dividend-safety/"},
 	SectionAnalyst:   {"equity/estimates/", "equity/price-target/"},
-	SectionPrice:     {"equity/overview/", "charting/ohlcv/"},
+	SectionPrice:     {"equity/overview/", "equity/candles/", "charting/ohlcv/"},
 	SectionRatios:    {"equity/metrics/", "equity/valuation-history/"},
 	SectionOwnership: {"equity/ownership/", "sentiment/fund-ownership/"},
 	SectionInsider:   {"equity/sec-form4/", "equity/insider-trades-eu/"},
+	SectionSegments:  {"equity/revenue-segments/"},
+	SectionFilings:   {"events/filings/"},
 }
 
 // ParseSections reads a comma-separated list of sections, each once, in Sections order.
@@ -88,6 +94,8 @@ var gapMarkers = []struct{ marker, section string }{
 	{"ownership", SectionOwnership},
 	{"insider", SectionInsider},
 	{"Form 4", SectionInsider},
+	{"revenue segments", SectionSegments},
+	{"company filings", SectionFilings},
 }
 
 // gapSection is the section a gap belongs to; vendorWide marks the one-line vendor-wide summary.
@@ -181,6 +189,12 @@ func (c *Client) Refresh(ctx context.Context, old *Dossier, sections []string) (
 		d.Insider = nil
 		c.fetchInsider(ctx, s, isin, country, now)
 	}
+	if want[SectionSegments] {
+		c.fetchSegments(ctx, s, isin, now)
+	}
+	if want[SectionFilings] {
+		c.fetchFilings(ctx, s, isin, now)
+	}
 	if s.fatal != nil {
 		return nil, s.fatal
 	}
@@ -192,7 +206,7 @@ func (c *Client) Refresh(ctx context.Context, old *Dossier, sections []string) (
 	if len(d.Years) > 0 {
 		s.vendor = append(s.vendor, gapBalance)
 	}
-	if d.Dividends != nil {
+	if d.Dividends != nil && d.Dividends.Source != SourceDesk {
 		s.vendor = append(s.vendor, gapSpecial)
 	}
 	s.finishVendorGaps()

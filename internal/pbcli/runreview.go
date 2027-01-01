@@ -147,6 +147,9 @@ func (e *env) snapshotName(ticker, kind string) BaselineName {
 		s.Kind = kindETF
 	}
 	fd, _ := e.readUnder(filepath.Join(dir, t, "financial_data.yaml"))
+	if dir == "stocks" {
+		fd = e.dividendsByPriceDay(t, fd)
+	}
 	dv, _ := e.readUnder(filepath.Join(dir, t, "derived.yaml"))
 	if p := numAt(fd, "price.current"); p != nil {
 		s.Price, s.PriceSource = p, "financial_data.yaml price.current"

@@ -87,10 +87,11 @@ func coverageOf(hv *HumanView, years int, gaps []string, now time.Time) *Coverag
 
 // gapTouchesStatementsOrDividends reports a data gap or repair note about the income statement,
 // balance sheet, cash flow, TTM or the dividend ledger. The vendor-wide summary line and the
-// vendor's own dividend-safety snapshot are about the vendor, not this name's figures.
+// vendor's own dividend-safety snapshot are about the vendor, not this name's figures; so is a note on
+// which of its routes the ledger came from, or whose mark of a special is right.
 func gapTouchesStatementsOrDividends(g string) bool {
 	l := strings.ToLower(g)
-	if strings.Contains(l, "(vendor-wide") || strings.Contains(l, "dividend-safety snapshot") {
+	if strings.Contains(l, "(vendor-wide") || strings.Contains(l, "dividend-safety snapshot") || eulerpool.RouteNote(g) || strings.Contains(l, specialsDisagree) {
 		return false
 	}
 	for _, w := range []string{"income statement", "balance sheet", "cash-flow statement", "cash flow", "annual statement",
@@ -231,13 +232,14 @@ func dividendCut(in vetoInput, since time.Time) ([]VetoHit, string) {
 		fx = fmt.Sprintf("the ledger is in %s and the company declares in %s: an FX move can look like a cut", ledger, dc)
 	}
 	const src = "financial_data.yaml dividend_history.payments"
+	ahead := upcomingCut(h, "financial_data.yaml dividend_history.upcoming")
 	last := ps[len(ps)-1]
 	if last.t.Before(since) {
 		// Paid in the year before and not since: a stopped dividend is a cut.
 		if last.t.After(since.AddDate(-1, 0, 0)) {
-			return []VetoHit{{Detail: fmt.Sprintf("%s: no payment in the 12 months to %s; the last went ex %s", src, in.now.Format("2006-01-02"), last.ex)}}, ""
+			return append([]VetoHit{{Detail: fmt.Sprintf("%s: no payment in the 12 months to %s; the last went ex %s", src, in.now.Format("2006-01-02"), last.ex)}}, ahead...), ""
 		}
-		return nil, ""
+		return ahead, ""
 	}
 	var out []VetoHit
 	for _, p := range ps {
@@ -270,6 +272,10 @@ func dividendCut(in vetoInput, since time.Time) ([]VetoHit, string) {
 			art = append(art, fx)
 		}
 		hit.PossibleArtifact = strings.Join(art, "; ")
+		out = append(out, hit)
+	}
+	for _, hit := range ahead {
+		hit.PossibleArtifact = strings.Join(slices.DeleteFunc([]string{hit.PossibleArtifact, fx}, func(s string) bool { return s == "" }), "; ")
 		out = append(out, hit)
 	}
 	return out, ""

@@ -144,7 +144,7 @@ var prepRecipes = map[string]prepRecipe{
 			{Kind: pbFacts},
 			{Kind: pbFields, File: "derived.yaml", Fields: []string{"price", "price_currency", "yield_pct", "dividend_growth_pct", "payout_pct", "fcf_payout_pct", "debt_to_fcf",
 				"pe", "pegy", "rules.group", "rules.cap_band", "rules.withholding", "rules.net_yield_pct", "rules.safe_dividend", "human_view", "broker_consensus",
-				"dividend_currency", "yoc_path", "max_drawdown_pct", "special_dividends", "ttm_used", "data_gaps"}},
+				"dividend_currency", "yield_currency_note", "ttm_dividend_used", "upcoming_dividends", "yoc_path", "max_drawdown_pct", "special_dividends", "ttm_used", "data_gaps"}},
 			{Kind: pbFields, File: "human_view.yaml", Fields: []string{"as_of", "moat", "moat_trend", "fair_value", "fair_value_currency", "fair_value_as_of", "uncertainty",
 				"bull_case", "bear_case", "commentary.*.title"}},
 			{Kind: pbFields, File: "broker.yaml", Fields: []string{"company.dividend_yield_pct", "company.ttm_dividend", "company.payout_ratio_pct", "company.div_growth_3y_pct",
@@ -157,13 +157,13 @@ var prepRecipes = map[string]prepRecipe{
 	},
 	"news-macro-analyst": {Agent: "news-macro-analyst", Limits: prepLimits{Text: 3000, List: 24, Section: 6000, Name: 30000},
 		Shared: []prepShared{
-			{Kind: "fields", File: "macro.yaml", Fields: []string{"as_of", "policy_rates", "us_rates", "fx", "cpi", "calendar", "country_risk", "data_gaps"}},
+			{Kind: "fields", File: "macro.yaml", Fields: []string{"as_of", "policy_rates", "us_rates", "fx", "cpi", "calendar", "central_bank_meetings", "country_risk", "data_gaps"}},
 		},
 		Stock: []prepBlock{
 			{Kind: pbNews},
 			{Kind: pbFields, File: "broker.yaml", Fields: []string{"upcoming_events"}},
 			{Kind: pbFlags},
-			{Kind: pbFields, File: "derived.yaml", Fields: []string{"sector", "industry", "country", "rules.withholding", "rules.safe_dividend"}},
+			{Kind: pbFields, File: "derived.yaml", Fields: []string{"sector", "industry", "country", "rules.withholding", "rules.safe_dividend", "upcoming_dividends"}},
 			{Kind: pbFields, File: "human_view.yaml", Fields: []string{"as_of", "bear_case"}},
 			{Kind: pbSection, File: "moat_review.md", Sub: "What would change"},
 			{Kind: pbSection, File: "ceo_review.md", Sub: "What would change"},
@@ -180,7 +180,7 @@ var prepRecipes = map[string]prepRecipe{
 		Shared: append([]prepShared{{Kind: "strategy"}}, upstreamSummaries...),
 		Stock: []prepBlock{
 			{Kind: pbFields, File: "derived.yaml", Fields: []string{"rules.group", "rules.groups", "rules.group_notes", "rules.cap_band", "rules.withholding", "rules.net_yield_pct",
-				"rules.safe_dividend", "yield_pct", "dividend_growth_pct", "payout_pct", "debt_to_fcf", "pegy", "price_cagr_pct", "human_view", "broker_consensus", "ttm_used", "data_gaps"}},
+				"rules.safe_dividend", "yield_pct", "yield_currency_note", "upcoming_dividends", "dividend_growth_pct", "payout_pct", "debt_to_fcf", "pegy", "price_cagr_pct", "human_view", "broker_consensus", "ttm_used", "data_gaps"}},
 			{Kind: pbFacts},
 			{Kind: pbFields, File: "human_view.yaml", Fields: []string{"as_of", "moat", "moat_trend", "fair_value", "fair_value_currency", "uncertainty", "capital_allocation"}},
 			{Kind: pbSection, File: "moat_review.md"},
@@ -535,6 +535,10 @@ func (p *preparer) block(it WatchItem, bl prepBlock) string {
 	return ""
 }
 
+// onlyWhenThere are the fields whose absence says nothing is missing: pb derive writes them for the names
+// they apply to, pb ep macro when the vendor lists a meeting.
+var onlyWhenThere = []string{"yield_currency_note", "ttm_dividend_used", "upcoming_dividends", "central_bank_meetings"}
+
 // fields prints the fields of one YAML file under data/ as a YAML block, in the recipe's order,
 // with one DATA UNAVAILABLE line per field the file lacks and one line per cut.
 func (p *preparer) fields(rel string, fields []string, cmd, ticker string) string {
@@ -549,12 +553,16 @@ func (p *preparer) fields(rel string, fields []string, cmd, ticker string) strin
 	var missing, cuts []string
 	wrong := p.growthAcrossUnits(rel, ticker)
 	ledger := p.ledgerRelabelled(rel, ticker)
+	late, lateNote := p.countsComing(v, rel, ticker, fields)
 	for _, f := range fields {
+		if slices.Contains(late, f) {
+			continue
+		}
 		if wrong != "" && strings.HasPrefix(f, "price.cagr_") || ledger != "" && (f == "dividend_history.currency" || f == "dividend_history.yield") {
 			continue
 		}
 		x := dig(v, f)
-		if m, ok := x.(map[string]any); ok && ledger != "" && f == "ratios" {
+		if m, ok := x.(map[string]any); ok && (ledger != "" || lateNote != "") && f == "ratios" {
 			m = maps.Clone(m)
 			for _, k := range []string{"dividend_yield", "pegy", "pegy_basis"} {
 				delete(m, k)
@@ -562,7 +570,9 @@ func (p *preparer) fields(rel string, fields []string, cmd, ticker string) strin
 			x = m
 		}
 		if absent(x) {
-			missing = append(missing, f)
+			if !slices.Contains(onlyWhenThere, f) {
+				missing = append(missing, f)
+			}
 			continue
 		}
 		x, cut := trimValue(x, p.recipe.Limits)
@@ -584,7 +594,7 @@ func (p *preparer) fields(rel string, fields []string, cmd, ticker string) strin
 			b.WriteString("```yaml\n" + string(y) + "```\n")
 		}
 	}
-	b.WriteString(wrong + ledger)
+	b.WriteString(wrong + ledger + lateNote)
 	if len(missing) > 0 {
 		fmt.Fprintf(&b, "- %s (not in %s): %s\n", unavailable, rel, strings.Join(missing, ", "))
 	}
@@ -623,6 +633,27 @@ func (p *preparer) ledgerRelabelled(rel, ticker string) string {
 	}
 	return "- Not shown (dividend_history.currency, dividend_history.yield, ratios.dividend_yield, ratios.pegy): the dividend ledger's amounts are in " + d.Dividends.Currency +
 		", not the file's currency; read `./pb get " + ticker + " derived.yaml yield_pct yield_fx_note pegy`\n"
+}
+
+// countsComing names the dividend fields of a stock file that count a payment ex after the price's day (a
+// file from before v0.2.8), and the line that stands for them; none when the file ends at that day.
+func (p *preparer) countsComing(v any, rel, ticker string, fields []string) (late []string, note string) {
+	t := dirName(ticker)
+	raw, ok := v.(map[string]any)
+	if !ok || rel != "stocks/"+t+"/financial_data.yaml" {
+		return nil, ""
+	}
+	right := p.e.dividendsByPriceDay(t, maps.Clone(raw))
+	for _, f := range fields {
+		if strings.HasPrefix(f, "dividend_history.") && fmt.Sprint(dig(v, f)) != fmt.Sprint(dig(right, f)) {
+			late = append(late, f)
+		}
+	}
+	if len(late) == 0 {
+		return nil, ""
+	}
+	return late, "- Not shown (" + strings.Join(late, ", ") + ", ratios.dividend_yield, ratios.pegy): the file counts a dividend that goes ex after the price's day; read `./pb get " + ticker +
+		" derived.yaml yield_pct ttm_dividend_used upcoming_dividends dividend_growth_pct streak_years pegy`\n"
 }
 
 // absent says a dug value is missing: nil, an empty list or map, or a list of nothing.

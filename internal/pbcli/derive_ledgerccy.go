@@ -98,8 +98,10 @@ func (e *env) ledgerCurrency(ticker string, h *eulerpool.DividendHistory, fx fxT
 
 // settleLedger puts a stored dossier's dividend ledger in its own currency, in memory, and sets the
 // yield (and PEGY) through data/macro.yaml's rate when the price is in another one: no rate, no yield.
-// The note says when the file's currency was not the ledger's; "" changes nothing.
+// The note says when the file's currency was not the ledger's; "" changes nothing. Every reader of a
+// stored ledger comes through here, so this is also where it ends at the price's day.
 func (e *env) settleLedger(ticker string, d *eulerpool.Dossier, fx fxTable) string {
+	d.ToPriceDay()
 	h := d.Dividends
 	if h == nil || h.Currency == "" {
 		return ""
@@ -110,6 +112,11 @@ func (e *env) settleLedger(ticker string, d *eulerpool.Dossier, fx fxTable) stri
 		d.SetLedgerCurrency(c)
 	}
 	price := cmp.Or(d.PriceCurrency, d.Currency)
+	if k := d.Dividends.Declared; k != nil {
+		if r, _, ok := fx.convert(1, k.Currency, price); ok {
+			d.SetDeclaredRate(r)
+		}
+	}
 	if from, to := normCcy(d.Dividends.Currency), normCcy(price); note == "" && (to == "" || from == to) {
 		return ""
 	}
@@ -126,6 +133,14 @@ func (e *env) settleLedger(ticker string, d *eulerpool.Dossier, fx fxTable) stri
 func (e *env) ledgerYield(out *Derived, d eulerpool.Dossier, fx fxTable) {
 	h, price := d.Dividends, cmp.Or(d.PriceCurrency, d.Currency)
 	if h == nil || d.Price.Current == nil {
+		return
+	}
+	if _, declared := d.YieldBasis(); declared {
+		ttm, _, ccy, _ := d.DeclaredTTM()
+		if normCcy(ccy) != normCcy(price) {
+			_, note, _ := fx.convert(ttm, ccy, price)
+			out.YieldFXNote, out.YieldFXSource = "trailing dividend "+note, e.fxSource(normCcy(ccy), normCcy(price))
+		}
 		return
 	}
 	if h.TTMPerShare == nil && len(h.Payments) > 0 {

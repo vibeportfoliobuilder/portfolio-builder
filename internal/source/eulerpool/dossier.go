@@ -40,6 +40,9 @@ type Dossier struct {
 	VendorSafety  *VendorSafety     `yaml:"vendor_dividend_safety,omitempty"`
 	Shares        Shares            `yaml:"shares"`
 	Insider       *Insider          `yaml:"insider_transactions,omitempty"`
+	// Segments and Filings are second-source sections a full fetch does not ask for (segments.go).
+	Segments *Segments `yaml:"revenue_segments,omitempty"`
+	Filings  *Filings  `yaml:"filings,omitempty"`
 }
 
 // Identity is who the company is.
@@ -162,7 +165,9 @@ type Statements struct {
 // DividendHistory is the ledger summarised: per-FY totals in full, payments for three years.
 type DividendHistory struct {
 	// Currency is the one the vendor states for the payments, which is not always the price's.
-	Currency            string    `yaml:"currency"`
+	Currency string `yaml:"currency"`
+	// Source is the route the payments came from: SourceDesk, "" for equity/dividends.
+	Source              string    `yaml:"source,omitempty"`
 	PaymentsPerYear     *float64  `yaml:"payments_per_year,omitempty"`
 	TTMPerShare         *float64  `yaml:"ttm_per_share,omitempty"`
 	Yield               *float64  `yaml:"yield,omitempty"`
@@ -177,8 +182,15 @@ type DividendHistory struct {
 	LastExDate          string    `yaml:"last_ex_date,omitempty"`
 	ByFY                []FYTotal `yaml:"by_fy,omitempty"`
 	Payments            []Payment `yaml:"payments,omitempty"`
+	// Upcoming are the payments that go ex after the price's day, each with its status; no sum, year,
+	// streak or growth rate above counts one.
+	Upcoming []Payment `yaml:"upcoming,omitempty"`
+	// Declared is set only where the payments above are not in the currency the company declares in.
+	Declared *DeclaredPayments `yaml:"declared,omitempty"`
 	// priceRate is SetLedgerRate's, in memory only.
 	priceRate float64
+	// declaredRate is SetDeclaredRate's, in memory only.
+	declaredRate float64
 }
 
 // FYTotal is one fiscal year's dividends per share. Normalised rescales a year whose payment
@@ -204,6 +216,10 @@ type Payment struct {
 	ExDate  string  `yaml:"ex_date"`
 	PayDate string  `yaml:"pay_date,omitempty"`
 	DPS     float64 `yaml:"dps"`
+	// Status is an upcoming payment's: StatusDeclared or StatusEstimated, "" when the source does not say.
+	Status string `yaml:"status,omitempty"`
+	// VendorType is "special" where the vendor marks the payment so: a hint to check, never a fact.
+	VendorType string `yaml:"vendor_type,omitempty"`
 }
 
 // VendorSafety is the vendor's dated dividend-safety score; only score and rating are trustworthy.
@@ -581,7 +597,7 @@ func (c *Client) fetchPrice(ctx context.Context, s *fetchState, isin string, ov 
 	}
 	p.Current, p.High52, p.Low52, p.MarketCap = sc(ov.Price, 4), sc(ov.Week52High, 4), sc(ov.Week52Low, 4), sc(ov.MarketCap, 0)
 	today := now.Truncate(24 * time.Hour)
-	o, err := c.OHLCV(ctx, isin, today.AddDate(-priceYears, 0, 0), today.Add(24*time.Hour))
+	o, err := c.DailyCloses(ctx, isin, s.d.PriceCurrency, today.AddDate(-priceYears, 0, 0), today.Add(24*time.Hour))
 	if !s.soft(ctx, "daily prices", err) {
 		return
 	}
@@ -797,60 +813,107 @@ func (c *Client) fetchAnalyst(ctx context.Context, s *fetchState, isin, country 
 	}
 }
 
-// fetchDividends summarises the ledger and the per-FY totals; specials are not flagged by the vendor.
+// fetchDividends summarises the ledger and the per-FY totals. The ledger is desk/dividends where that one
+// can be used, else equity/dividends with the vendor's dividends-by-fy (ledger says why).
 // scale is not 1 for a London line quoted in pence, whose ledger mixes pence and pounds.
 func (c *Client) fetchDividends(ctx context.Context, s *fetchState, isin, ticker string, scale float64, now time.Time) {
-	pays, err := c.Dividends(ctx, isin)
+	led, err := c.ledger(ctx, isin, hintsOf(ctx).DeclaredCurrency, now)
 	s.soft(ctx, "dividend ledger", err)
 	if errors.Is(err, ErrEstimated) {
 		// The routes after the ledger are counted as a payer's.
-		_, _ = c.DividendsByFY(ctx, isin)
 		if ticker != "" {
 			_, _ = c.DividendSafety(ctx, ticker)
 		}
 		return
 	}
-	var ledger []Dividend
-	for _, p := range pays {
-		if p.Amount.OK && p.Amount.V > 0 && p.ExDate != "" {
-			ledger = append(ledger, p)
-		}
-	}
+	ledger := led.rows
 	if len(ledger) == 0 {
 		return
 	}
-	slices.SortFunc(ledger, func(a, b Dividend) int { return strings.Compare(a.ExDate, b.ExDate) })
+	s.d.DataGaps = append(s.d.DataGaps, led.gaps...)
+	slices.SortStableFunc(ledger, func(a, b Dividend) int { return strings.Compare(a.ExDate, b.ExDate) })
 	ledger, other, ccy, inPence := oneCurrency(ledger, s.d.Currency, scale != 1)
 	pounds := scale != 1 && sameMoney(ccy, "GBP")
 	if pounds {
 		inPence = ledgerToPounds(ledger, s.d.Price.MonthlyCloses) // the ex-dates of the payments that were in pence
 	}
-	h := &DividendHistory{Currency: ccy, LedgerSpan: year4(ledger[0].ExDate) + ".." + year4(ledger[len(ledger)-1].ExDate), LastExDate: ledger[len(ledger)-1].ExDate}
-	// The ledger lags payments by weeks, so the trailing year ends at the last ex-date, not today.
-	lastEx, _ := parseDay(h.LastExDate)
-	from, cut := day(lastEx.AddDate(0, 0, -ttmWindowDays)), day(now.AddDate(-paymentYears, 0, 0))
-	var ttm float64
+	h := &DividendHistory{Currency: ccy, LedgerSpan: year4(ledger[0].ExDate) + ".." + year4(ledger[len(ledger)-1].ExDate)}
+	s.d.Dividends = h
+	// A payment that goes ex after the price's day is upcoming. It counts in nothing below.
+	on := cmp.Or(day10(s.d.Price.AsOf), day(now))
+	var past, ahead []Payment
 	for _, p := range ledger {
-		if p.ExDate > from {
-			ttm += p.Amount.V
+		q := Payment{ExDate: p.ExDate, PayDate: p.PayDate, DPS: *round(&p.Amount.V, 6)}
+		if p.Special {
+			q.VendorType = "special"
 		}
+		if day10(p.ExDate) > on {
+			ahead = append(ahead, q)
+		} else {
+			past = append(past, q)
+		}
+	}
+	h.Upcoming, h.Declared = led.ahead(ahead, ccy, on), led.declared
+	cut := day(now.AddDate(-paymentYears, 0, 0))
+	for _, p := range past {
 		if p.ExDate > cut {
-			h.Payments = append(h.Payments, Payment{ExDate: p.ExDate, PayDate: p.PayDate, DPS: *round(&p.Amount.V, 6)})
+			h.Payments = append(h.Payments, p)
 		}
 	}
-	if now.Sub(lastEx) > 400*24*time.Hour {
-		ttm = 0
-		s.gap("eulerpool: no dividend since %s; the trailing yield is zero", h.LastExDate)
+	h.TTMPerShare = f(0)
+	from := on
+	if n := len(past); n > 0 {
+		h.LastExDate = past[n-1].ExDate
+		lastEx, _ := parseDay(h.LastExDate)
+		var to string
+		from, to, _ = s.d.trailingWindow(past)
+		switch {
+		case now.Sub(lastEx) > 400*24*time.Hour:
+			s.gap("eulerpool: no dividend since %s; the trailing yield is zero", h.LastExDate)
+		default:
+			ttm := 0.0
+			for i, p := range ledger[:n] {
+				if past[i].ExDate > from && past[i].ExDate <= to {
+					ttm += p.Amount.V
+				}
+			}
+			h.TTMPerShare = round(&ttm, 6)
+		}
 	}
-	h.TTMPerShare = round(&ttm, 6)
 	if n := len(other); n > 0 {
 		s.gap("eulerpool: %d dividend payments are in another currency than the newest one (%s) and are left out of the ledger (last ex %s %s)", n, ccy, other[n-1].ExDate, other[n-1].Currency)
 		if other[n-1].ExDate > from {
 			h.TTMPerShare = nil // the trailing year was paid in two currencies: no sum
 		}
 	}
-	s.d.Dividends = h
 	h.Yield = s.d.trailingYield()
+	if led.desk {
+		h.Source, h.PaymentsPerYear = SourceDesk, led.perYear
+		h.ByFY = yearsByDate(past, other, led.perYear, func(ex string) int { return fyOf(s.d, ex) }, func(y int) string { return fyEnd(s.d, y) }, on)
+	} else {
+		c.vendorYears(ctx, s, h, isin, ledger, inPence)
+		all := slices.Concat(h.Payments, ahead)
+		h.openYears(all, on, func(ex string) int { return fyOf(s.d, ex) })
+	}
+	if n := len(inPence); n > 0 && pounds {
+		s.gap("eulerpool: %d dividend payments were in pence against a GBP price (over a quarter of the price); divided by 100, and their fiscal years summed again from the ledger", n)
+	}
+	streaks(h)
+	if !led.desk {
+		s.vendorGap(gapSpecial)
+	}
+	if ticker == "" {
+		return
+	}
+	vs, err := c.DividendSafety(ctx, ticker)
+	if s.soft(ctx, "vendor dividend safety", err) && (vs.Score.OK || vs.Rating != "") {
+		s.d.VendorSafety = &VendorSafety{Score: vs.Score.Ptr(), Rating: vs.Rating, AsOf: day10(vs.CreatedAt)}
+		s.gap("eulerpool: the vendor dividend-safety snapshot is dated %s, its payout fields are empty and its growth-year count unreliable; only score and rating are carried", day10(vs.CreatedAt))
+	}
+}
+
+// vendorYears fills the fiscal-year totals from equity/dividends-by-fy, which sums equity/dividends.
+func (c *Client) vendorYears(ctx context.Context, s *fetchState, h *DividendHistory, isin string, ledger []Dividend, inPence []string) {
 	fy, err := c.DividendsByFY(ctx, isin)
 	s.soft(ctx, "dividends by fiscal year", err)
 	for _, r := range fy {
@@ -871,19 +934,6 @@ func (c *Client) fetchDividends(ctx context.Context, s *fetchState, isin, ticker
 		}
 	}
 	slices.SortFunc(h.ByFY, func(a, b FYTotal) int { return a.FiscalYear - b.FiscalYear })
-	if n := len(inPence); n > 0 && pounds {
-		s.gap("eulerpool: %d dividend payments were in pence against a GBP price (over a quarter of the price); divided by 100, and their fiscal years summed again from the ledger", n)
-	}
-	streaks(h)
-	s.vendorGap(gapSpecial)
-	if ticker == "" {
-		return
-	}
-	vs, err := c.DividendSafety(ctx, ticker)
-	if s.soft(ctx, "vendor dividend safety", err) && (vs.Score.OK || vs.Rating != "") {
-		s.d.VendorSafety = &VendorSafety{Score: vs.Score.Ptr(), Rating: vs.Rating, AsOf: day10(vs.CreatedAt)}
-		s.gap("eulerpool: the vendor dividend-safety snapshot is dated %s, its payout fields are empty and its growth-year count unreliable; only score and rating are carried", day10(vs.CreatedAt))
-	}
 }
 
 // streaks fills the payment, no-cut and increase streaks and the CAGRs from fully paid years.

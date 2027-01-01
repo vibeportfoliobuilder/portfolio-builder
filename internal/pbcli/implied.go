@@ -165,6 +165,7 @@ func (e *env) impliedName(ticker, kind string, fx fxTable, hurdle, terminal *flo
 		out.Inputs, out.History = nil, nil
 		return out
 	}
+	d.ToPriceDay()
 	if h := d.Dividends; h != nil {
 		file := h.Yield
 		// A file states a yield beside a ledger in another currency only when it did not come from that

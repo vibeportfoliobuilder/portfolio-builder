@@ -208,5 +208,6 @@ func (e *env) epNameCtx(ctx context.Context, t target, refresh bool) context.Con
 			nb = today
 		}
 	}
-	return eulerpool.WithNotBefore(ctx, nb)
+	filed, _ := e.filedDividendCurrency(t.Ticker, t.ID)
+	return eulerpool.WithNotBefore(eulerpool.WithHints(ctx, eulerpool.Hints{DeclaredCurrency: filed}), nb)
 }

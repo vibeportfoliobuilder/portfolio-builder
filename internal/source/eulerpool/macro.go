@@ -24,7 +24,9 @@ type Macro struct {
 	FX          []FXRate      `yaml:"fx,omitempty"`
 	CPI         []CPIRow      `yaml:"cpi,omitempty"`
 	Calendar    []Event       `yaml:"calendar,omitempty"`
-	CountryRisk []CountryRisk `yaml:"country_risk,omitempty"`
+	// BankMeetings are the coming rate decisions; MacroOptions.NoMeetings leaves them out.
+	BankMeetings []BankMeeting `yaml:"central_bank_meetings,omitempty"`
+	CountryRisk  []CountryRisk `yaml:"country_risk,omitempty"`
 }
 
 // PolicyRate is a central-bank rate in percent.
@@ -44,13 +46,14 @@ type SeriesValue struct {
 }
 
 // FXRate is home currency per one unit of a currency (Pair "USD/<home>"), crossed through the
-// ECB's EUR fixings.
+// ECB's EUR fixings. Source is "market/fx" where the vendor's market rate stands in for a fixing.
 type FXRate struct {
 	Pair     string   `yaml:"pair"`
 	Rate     float64  `yaml:"rate"`
 	AsOf     string   `yaml:"as_of"`
 	Change1m *float64 `yaml:"change_1m_pct,omitempty"`
 	Change1y *float64 `yaml:"change_1y_pct,omitempty"`
+	Source   string   `yaml:"source,omitempty"`
 }
 
 // CPIRow is the latest year-on-year inflation print for one area.
@@ -94,6 +97,8 @@ type MacroOptions struct {
 	// Currencies are FX pairs always quoted besides USD, EUR and the areas' own (the investor's
 	// income currencies).
 	Currencies []string
+	// NoMeetings skips the central banks' meeting dates (one request).
+	NoMeetings bool
 }
 
 // defaultBaseAreas are covered when the options name none: the US and the euro area (the market
@@ -198,6 +203,9 @@ func (c *Client) Macro(ctx context.Context, countries []string, opt MacroOptions
 	c.macroFX(ctx, s, m, areas, ccy, opt.Home, opt.Currencies, now)
 	c.macroCalendar(ctx, s, m, areas, ccy, opt, now)
 	c.euroAreaCPI(ctx, s, m, now)
+	if !opt.NoMeetings {
+		m.BankMeetings = c.bankMeetings(ctx, s, now)
+	}
 	slices.SortStableFunc(m.PolicyRates, func(a, b PolicyRate) int { return strings.Compare(a.Area, b.Area) })
 	m.DataGaps = s.d.DataGaps
 	if s.fatal != nil {
@@ -219,18 +227,27 @@ func (c *Client) macroFX(ctx context.Context, s *fetchState, m *Macro, areas []s
 			want = append(want, k)
 		}
 	}
+	market := map[string]bool{} // the currencies market/fx stands in for
 	series := func(cur string) map[string]float64 {
 		var v struct {
 			Data []ecbObs `json:"data"`
 		}
-		if !s.soft(ctx, "ECB "+cur+" fixings", c.getJSON(ctx, "ecb/exchange-rates/"+seg(cur), url.Values{"limit": {"400"}}, TTLMacro, &v)) {
-			return nil
-		}
+		ok := s.soft(ctx, "ECB "+cur+" fixings", c.getJSON(ctx, "ecb/exchange-rates/"+seg(cur), url.Values{"limit": {"400"}}, TTLMacro, &v))
 		out := map[string]float64{}
+		last := ""
 		for _, o := range v.Data {
-			if o.Rate.OK && o.Rate.V > 0 {
+			if ok && o.Rate.OK && o.Rate.V > 0 {
 				out[o.Date] = o.Rate.V
+				last = max(last, day10(o.Date))
 			}
+		}
+		if s.fatal != nil || last >= day(now.AddDate(0, 0, -fxStaleDays)) {
+			return out
+		}
+		if alt, on := c.marketFX(ctx, cur); on > last {
+			market[cur] = true
+			s.gap("eulerpool: the %s rate is market/fx of %s, a market rate, not an ECB fixing (the fixings %s)", cur, on, cmp.Or(strings.TrimSuffix("end "+last, "end "), "are missing"))
+			return alt
 		}
 		return out
 	}
@@ -296,11 +313,40 @@ func (c *Client) macroFX(ctx context.Context, s *fetchState, m *Macro, areas []s
 			}
 			return round(f((cross[last] / *old - 1)*100), 2)
 		}
-		m.FX = append(m.FX, FXRate{Pair: cur + "/" + home, Rate: sigFig(cross[last], 6), AsOf: last, Change1m: chg(at(lt.AddDate(0, -1, 0))), Change1y: chg(at(lt.AddDate(-1, 0, 0)))})
-		if now.Sub(lt) > 7*24*time.Hour {
+		rate := FXRate{Pair: cur + "/" + home, Rate: sigFig(cross[last], 6), AsOf: last, Change1m: chg(at(lt.AddDate(0, -1, 0))), Change1y: chg(at(lt.AddDate(-1, 0, 0)))}
+		if market[cur] || market[home] {
+			rate.Source = "market/fx"
+		}
+		m.FX = append(m.FX, rate)
+		if now.Sub(lt) > fxStaleDays*24*time.Hour {
 			s.gap("eulerpool: the ECB %s/%s cross ends %s", cur, home, last)
 		}
 	}
+}
+
+// fxStaleDays is how old the newest fixing may be before the market's rate stands in.
+const fxStaleDays = 7
+
+// marketFX is market/fx from the euro to a currency by day, and its newest day; none on any failure, which
+// leaves the gap the missing fixing already has.
+func (c *Client) marketFX(ctx context.Context, cur string) (map[string]float64, string) {
+	var v struct {
+		From  string  `json:"from"`
+		To    string  `json:"to"`
+		Rates [][]Num `json:"rates"`
+	}
+	err := c.getJSON(ctx, "market/fx/EUR/"+seg(cur), url.Values{"range": {"2y"}}, TTLMacro, &v)
+	if err != nil || !strings.EqualFold(v.From, "EUR") || !strings.EqualFold(v.To, cur) {
+		return nil, ""
+	}
+	out, last := map[string]float64{}, ""
+	for _, r := range v.Rates {
+		if len(r) == 2 && r[0].OK && r[1].OK && r[1].V > 0 {
+			d := day(time.UnixMilli(int64(r[0].V)).UTC())
+			out[d], last = r[1].V, max(last, d)
+		}
+	}
+	return out, last
 }
 
 // macroCalendar reads one window: past releases give CPI and policy rates, future ones the calendar.

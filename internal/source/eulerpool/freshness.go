@@ -17,7 +17,24 @@ const (
 	refreshKey ctxKey = iota
 	notBeforeKey
 	fetchLogKey
+	hintsKey
 )
+
+// Hints are what the other sources in data/ say about a name, which this vendor is not asked for.
+type Hints struct {
+	// DeclaredCurrency is the currency the company declares its dividend in, as its filing states it.
+	DeclaredCurrency string
+}
+
+// WithHints gives the fetch under ctx what other sources say about the name.
+func WithHints(ctx context.Context, h Hints) context.Context {
+	return context.WithValue(ctx, hintsKey, h)
+}
+
+func hintsOf(ctx context.Context) Hints {
+	h, _ := ctx.Value(hintsKey).(Hints)
+	return h
+}
 
 // WithRefresh makes every route asked under ctx skip the cache (the answer is still stored).
 func WithRefresh(ctx context.Context) context.Context {

@@ -21,6 +21,7 @@ type seriesDossier struct {
 	} `yaml:"price"`
 	Dividends *struct {
 		Payments []eulerpool.Payment `yaml:"payments"`
+		Upcoming []eulerpool.Payment `yaml:"upcoming"`
 	} `yaml:"dividend_history"`
 }
 
@@ -116,6 +117,12 @@ func calendarSources(d seriesDossier, b seriesBroker) rules.CalendarSources {
 	if d.Dividends != nil {
 		for _, p := range d.Dividends.Payments {
 			s.Ledger = append(s.Ledger, rules.DatedPayment{ExDate: p.ExDate, PayDate: p.PayDate, PerShare: positive(p.DPS)})
+		}
+		// Ex after the price's day and paid by today: LineCalendar's window keeps the rest out.
+		for _, p := range d.Dividends.Upcoming {
+			if p.Status != eulerpool.StatusEstimated {
+				s.Ledger = append(s.Ledger, rules.DatedPayment{ExDate: p.ExDate, PayDate: p.PayDate, PerShare: positive(p.DPS)})
+			}
 		}
 	}
 	// Connectors name their event types differently: a row with a payment date is a payment.

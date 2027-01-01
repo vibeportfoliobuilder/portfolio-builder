@@ -3,6 +3,7 @@ package eulerpool
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -52,6 +53,8 @@ type Dividend struct {
 	Amount  Num    `json:"dividend"`
 	// Currency is the one the vendor states for the payment; "" when it states none.
 	Currency string `json:"currency"`
+	// Special is desk/dividends' mark; equity/dividends has none.
+	Special bool `json:"-"`
 }
 
 // FYDividend is one equity/dividends-by-fy row.
@@ -282,7 +285,8 @@ func (c *Client) LTM(ctx context.Context, id string) (LTM, error) {
 	return v, c.getJSON(ctx, "equity/financials-ltm/"+seg(id), nil, c.fundamentTTL(), &v)
 }
 
-// Dividends reads the payment ledger (split-adjusted, no special-dividend flag).
+// Dividends reads equity/dividends (split-adjusted, no special-dividend flag): the second choice after
+// desk/dividends (ledger).
 func (c *Client) Dividends(ctx context.Context, id string) ([]Dividend, error) {
 	var v []Dividend
 	return v, c.getJSON(ctx, "equity/dividends/"+seg(id), nil, c.fundamentTTL(), &v)
@@ -352,6 +356,55 @@ func (c *Client) Form4(ctx context.Context, id string) ([]Form4, error) {
 func (c *Client) EUInsiders(ctx context.Context, id string) ([]EUInsider, error) {
 	var v []EUInsider
 	return v, c.getJSON(ctx, "equity/insider-trades-eu/"+seg(id), nil, c.fundamentTTL(), &v)
+}
+
+// Candle is one equity/candles day; Close is adjusted for splits, in the currency the listing trades in.
+type Candle struct {
+	Date     string `json:"date"`
+	Close    Num    `json:"close"`
+	Currency string `json:"currency"`
+}
+
+// Candles reads equity/candles of an ISIN's main listing from a day on, in OHLCV's shape.
+func (c *Client) Candles(ctx context.Context, id string, from time.Time) (OHLCV, error) {
+	path := "equity/candles/" + seg(id)
+	years := int(math.Round(c.now().Sub(from).Hours() / 24 / 365.25)) // the cache key, as in OHLCV
+	key := cacheKey(path, url.Values{"span": {strconv.Itoa(years) + "y"}})
+	b, err := c.getKeyed(ctx, path, url.Values{"from": {day(from)}}, key, c.quoteTTL())
+	if err != nil {
+		return OHLCV{}, err
+	}
+	var ds []Candle
+	if err := json.Unmarshal(b, &ds); err != nil {
+		return OHLCV{}, fmt.Errorf("eulerpool: decoding %s: %w", path, err)
+	}
+	var v OHLCV
+	for _, d := range ds {
+		t, ok := parseDay(d.Date)
+		if !ok || !d.Close.OK || d.Close.V <= 0 {
+			continue
+		}
+		if v.Currency != "" && d.Currency != v.Currency {
+			return OHLCV{}, fmt.Errorf("eulerpool: %s changes currency from %s to %s at %s", path, v.Currency, d.Currency, d.Date)
+		}
+		v.Currency = d.Currency
+		v.T, v.C = append(v.T, Num{V: float64(t.Unix()), OK: true}), append(v.C, d.Close)
+	}
+	return v, nil
+}
+
+// DailyCloses reads equity/candles and keeps its answer when it is in the currency asked for; else, and
+// when the vendor has none, charting/ohlcv, whose listing and unit the caller checks. want "" takes the
+// listing the vendor names.
+func (c *Client) DailyCloses(ctx context.Context, isin, want string, from, to time.Time) (OHLCV, error) {
+	v, err := c.Candles(ctx, isin, from)
+	if errors.Is(err, ErrEstimated) || err != nil && !errors.Is(err, ErrNotFound) && fatal(ctx, err) {
+		return v, err
+	}
+	if err == nil && len(v.C) > 0 && sameMoney(v.Currency, want) {
+		return v, nil
+	}
+	return c.OHLCV(ctx, isin, from, to)
 }
 
 // OHLCV reads daily candles from..to; prices are in the listing's quote unit (GBX on LSE), which Currency

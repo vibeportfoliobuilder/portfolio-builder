@@ -46,10 +46,15 @@ type Derived struct {
 	YieldPct      *float64    `yaml:"yield_pct,omitempty" json:"yield_pct,omitempty"`
 	// YieldFXNote and YieldFXSource cite the conversion and the dated rates when the dividend and the
 	// price are in different currencies.
-	YieldFXNote    string              `yaml:"yield_fx_note,omitempty" json:"yield_fx_note,omitempty"`
-	YieldFXSource  string              `yaml:"yield_fx_source,omitempty" json:"yield_fx_source,omitempty"`
-	DividendGrowth map[string]*float64 `yaml:"dividend_growth_pct" json:"dividend_growth_pct"`
-	PayoutPct      *float64            `yaml:"payout_pct,omitempty" json:"payout_pct,omitempty"`
+	YieldFXNote   string `yaml:"yield_fx_note,omitempty" json:"yield_fx_note,omitempty"`
+	YieldFXSource string `yaml:"yield_fx_source,omitempty" json:"yield_fx_source,omitempty"`
+	// YieldCurrencyNote says that the amounts behind the yield may not be in the currency the company
+	// declares in; TTMDividendUsed and UpcomingDividends are in derive_priceday.go.
+	YieldCurrencyNote string              `yaml:"yield_currency_note,omitempty" json:"yield_currency_note,omitempty"`
+	TTMDividendUsed   *TTMDividend        `yaml:"ttm_dividend_used,omitempty" json:"ttm_dividend_used,omitempty"`
+	UpcomingDividends []UpcomingDividend  `yaml:"upcoming_dividends,omitempty" json:"upcoming_dividends,omitempty"`
+	DividendGrowth    map[string]*float64 `yaml:"dividend_growth_pct" json:"dividend_growth_pct"`
+	PayoutPct         *float64            `yaml:"payout_pct,omitempty" json:"payout_pct,omitempty"`
 	// PayoutNote explains an absent or corrected payout: "n/a (loss)", a one-off loss quarter.
 	PayoutNote   string              `yaml:"payout_note,omitempty" json:"payout_note,omitempty"`
 	FCFPayoutPct *float64            `yaml:"fcf_payout_pct,omitempty" json:"fcf_payout_pct,omitempty"`
@@ -250,7 +255,11 @@ Also written (each names its source; a missing input is a data_gaps line or an n
            price (a euro dividend, a dollar price) is converted at data/macro.yaml's rates (yield_fx_note,
            yield_fx_source); without a rate there is no yield (n_a.yield_pct) and no PEGY. The ledger's
            currency is financial_data.yaml's, unless broker.yaml dividend_payments or edgar_facts.yaml
-           states the same amounts in another one (a data_gaps line).
+           states the same amounts in another one (a data_gaps line). The trailing year ends at the
+           price's day: a dividend that goes ex later is under upcoming_dividends (declared, estimated or
+           "not stated") and counts in no yield, streak or growth rate; ttm_dividend_used is written when
+           that, or the currency the company declares in, makes the sum another one than the file's;
+           yield_currency_note says what the yield rests on where the two currencies may differ.
   freshness price_as_of; stale_price (both dates, the broker's price) when broker.yaml is more than 7 days
            newer than financial_data.yaml's price.
   drawdown max_drawdown_pct with max_drawdown_from/to (peak and trough months): returns.yaml, else
@@ -313,6 +322,8 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 	if lyOK && ly.Company != nil {
 		lyPayout = ly.Company.PayoutRatioPct
 	}
+	// What the ledger holds past the price's day is upcoming, before anything sums it.
+	dayNote := d.ToPriceDay()
 	// The ledger in its own currency first: every check below sets it against the price or the statements.
 	if n := e.settleLedger(t.Ticker, &d, fx); n != "" {
 		repairs = append(repairs, n)
@@ -323,11 +334,7 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 	// Specials out of the growth and the streaks (on the ledger as repaired above, so an unadjusted
 	// split cannot pass for a special).
 	if d.Dividends != nil {
-		var ps []returns.Payment
-		for _, p := range d.Dividends.Payments {
-			ps = append(ps, returns.Payment{ExDate: p.ExDate, Amount: p.DPS})
-		}
-		if sp := returns.Specials(ps, e.now().UTC()); sp != nil {
+		if sp := returns.Specials(ledgerInput(d.Dividends), e.now().UTC()); sp != nil {
 			if n := eulerpool.DropSpecials(&d, sp.ExDates); n != "" {
 				repairs = append(repairs, n)
 			}
@@ -368,6 +375,8 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 		}
 	}
 	e.ledgerYield(&out, d, fx)
+	out.YieldCurrencyNote = e.declaredNote(t.Ticker, d)
+	priceDayBlocks(&out, d, dayNote)
 	if h := d.Dividends; h != nil {
 		out.DividendCurrency = normCcy(h.Currency)
 		if h.Yield != nil {
@@ -433,6 +442,9 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 	}
 	if lyOK {
 		declaredDividendCurrency(&out, ly)
+		if n := specialMarks(d.Dividends, ly.DividendPayments); n != "" {
+			out.DataGaps = append(out.DataGaps, n)
+		}
 	}
 	e.creditedCurrency(&out, t, ly)
 	e.mergeDerive(t, &d, &out, &in)
@@ -448,11 +460,7 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 	out.TotalReturnFlags = rules.TotalReturnFlags(trYield, out.Rules.NetYieldPct, out.PriceCAGR["10y"], out.DividendGrowth["5y"])
 	out.YoCPath = nameYoCPath(out.Rules.NetYieldPct, out.DividendGrowth)
 	if out.SpecialDividends == nil && d.Dividends != nil {
-		var ps []returns.Payment
-		for _, p := range d.Dividends.Payments {
-			ps = append(ps, returns.Payment{ExDate: p.ExDate, Amount: p.DPS})
-		}
-		out.SpecialDividends = returns.Specials(ps, e.now().UTC())
+		out.SpecialDividends = returns.Specials(ledgerInput(d.Dividends), e.now().UTC())
 	}
 	sc := divscore.Compute(scoreInput(d, out, edp, e.benchCloses(), e.now().UTC()))
 	out.DividendSafety = &sc

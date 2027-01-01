@@ -151,8 +151,9 @@ func TestARefreshKeepsTheOtherBlocksByteForByte(t *testing.T) {
 
 func TestARefreshedPriceMovesTheDerivedFigures(t *testing.T) {
 	old, fresh, asked := fullThenRefresh(t, SectionPrice)
-	if len(asked) != 2 {
-		t.Errorf("asked %v, want overview and ohlcv", asked)
+	// Since v0.2.8 equity/candles is asked first; this vendor has none (404), so ohlcv answers.
+	if len(asked) != 3 {
+		t.Errorf("asked %v, want overview, candles and ohlcv", asked)
 	}
 	if *fresh.Price.Current != 25 || *old.Price.Current != 20 {
 		t.Fatalf("price %v -> %v", *old.Price.Current, *fresh.Price.Current)
@@ -177,9 +178,10 @@ func TestARefreshNeverAsksForTheProfile(t *testing.T) {
 		}
 	}
 	// quarterly 4, annual 3 (its quarterly balance sheet is quarterly's), dividends 3, analyst,
-	// price and ratios 2 each.
-	if len(asked) != 16 {
-		t.Errorf("%d requests %v, want 16", len(asked), asked)
+	// price and ratios 2 each; and the two routes asked first since v0.2.8, which this vendor does not
+	// have: equity/candles and desk/dividends.
+	if len(asked) != 18 {
+		t.Errorf("%d requests %v, want 18", len(asked), asked)
 	}
 	if len(fresh.SectionsAsOf) != 6 {
 		t.Errorf("sections_as_of %v", fresh.SectionsAsOf)

@@ -300,7 +300,7 @@ func TestTheOHLCVKeyHoldsAcrossDays(t *testing.T) {
 		c.Estimate, c.Now = true, func() time.Time { return now }
 		_, _ = c.StockSeries(context.Background(), "ZZ0000000001", 1)
 		for k := range c.would {
-			if strings.HasPrefix(k, "charting/ohlcv/") {
+			if strings.HasPrefix(k, "equity/candles/") { // the daily prices' route since v0.2.8
 				keys[k] = true
 			}
 		}

@@ -116,17 +116,21 @@ func fyOf(d *Dossier, ex string) int {
 	if !ok {
 		return 0
 	}
+	if day(t) > fyEnd(d, t.Year()) {
+		return t.Year() + 1
+	}
+	return t.Year()
+}
+
+// fyEnd is the last day of a fiscal year.
+func fyEnd(d *Dossier, year int) string {
 	month, dayN := 12, 31
 	if n := len(d.Years); n > 0 {
 		if e, ok := parseDay(d.Years[n-1].PeriodEnd); ok {
 			month, dayN = int(e.Month()), e.Day()
 		}
 	}
-	end := time.Date(t.Year(), time.Month(month), dayN, 0, 0, 0, 0, time.UTC)
-	if t.After(end) {
-		return t.Year() + 1
-	}
-	return t.Year()
+	return day(time.Date(year, time.Month(month), dayN, 0, 0, 0, 0, time.UTC))
 }
 
 // sameDividend reports two amounts that can be one dividend: about equal, or in two currencies of a
@@ -147,7 +151,7 @@ func dedupePayments(d *Dossier) []string {
 	var notes []string
 	for _, p := range h.Payments {
 		near := func(q Payment) bool { return daysBetween(q.ExDate, p.ExDate) <= 7 }
-		if slices.ContainsFunc(keep, func(q Payment) bool { return near(q) && sameDividend(q.DPS, p.DPS) }) {
+		if slices.ContainsFunc(keep, func(q Payment) bool { return near(q) && q.VendorType == p.VendorType && sameDividend(q.DPS, p.DPS) }) {
 			dropped = append(dropped, p)
 			continue
 		}
@@ -160,11 +164,10 @@ func dedupePayments(d *Dossier) []string {
 	if len(dropped) == 0 {
 		return notes
 	}
+	from, to, _ := d.trailingWindow(h.Payments)
 	h.Payments = keep
-	lastEx, _ := parseDay(h.LastExDate)
-	from := day(lastEx.AddDate(0, 0, -ttmWindowDays))
 	for _, p := range dropped {
-		if p.ExDate > from && h.TTMPerShare != nil {
+		if p.ExDate > from && p.ExDate <= to && h.TTMPerShare != nil {
 			h.TTMPerShare = round(f(*h.TTMPerShare-p.DPS), 6)
 		}
 		fy := fyOf(d, p.ExDate)
@@ -213,14 +216,8 @@ func repairFrequencySwitch(d *Dossier) []string {
 	if !ok {
 		return nil
 	}
-	from := day(lastEx.AddDate(0, 0, -ttmWindowDays))
-	var recent []Payment
-	for _, p := range h.Payments {
-		if p.ExDate > from {
-			recent = append(recent, p)
-		}
-	}
-	if len(recent) != lastFY.Count {
+	recent := d.TrailingPayments()
+	if len(recent) != lastFY.Count || recent[len(recent)-1].ExDate != h.LastExDate {
 		return nil
 	}
 	for i := 1; i < len(recent); i++ {

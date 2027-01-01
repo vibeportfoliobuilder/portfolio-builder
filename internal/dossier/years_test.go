@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/broker"
 	"github.com/vibeportfoliobuilder/portfolio-builder/internal/source/edgar"
@@ -92,5 +93,17 @@ func TestASavedSECFileIsReadWithTheRightYears(t *testing.T) {
 	}
 	if f.Annual[2].FiscalYear != 2029 {
 		t.Error("the caller's file was changed")
+	}
+}
+
+// A ledger that runs on to an announced payment covers only what was paid when it was read.
+func TestAConnectorsAnnouncedPaymentIsInNoYear(t *testing.T) {
+	d := &broker.DividendPayments{Meta: broker.Meta{Source: "Test Connector", AsOf: "2029-11-15", From: "2028-01-01", To: "2030-01-10"}}
+	for _, ex := range []string{"2028-03-01", "2028-06-01", "2028-09-01", "2028-12-01", "2029-03-01", "2029-06-01", "2029-09-01", "2029-12-01", "2030-01-05"} {
+		d.Payments = append(d.Payments, broker.DividendPayment{ExDate: ex, PerShare: 1, Currency: "XTS"})
+	}
+	l, ok := connectorLedger(d, "Test Connector", time.Date(2029, 11, 20, 0, 0, 0, 0, time.UTC))
+	if !ok || len(l.History.ByFY) != 2 || !l.History.ByFY[0].FullyPaid || l.History.ByFY[1].FullyPaid || l.History.ByFY[1].Count != 3 {
+		t.Errorf("%+v", l.History.ByFY)
 	}
 }

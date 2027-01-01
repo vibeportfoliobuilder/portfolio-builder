@@ -24,10 +24,10 @@ ETF profiles and holdings, and macro data. Raw responses are cached outside the 
 os.UserCacheDir()/pb/eulerpool (200 MB cap, pruned after cache.max_age_days, default 30). Pass ISINs where
 you can: the vendor's tickers carry suffixes (VOD.L, VOW3.DE). A name may be given as TICKER=ISIN.
 
-The request quota. Eulerpool's Free plan has a monthly quota (1,000 requests in 2026-12; the vendor's
-headers state the current limit) and a daily limit (100 a day in 2026-12, until 00:00 UTC), and answers 429
-once either is used up; failed calls and cache hits do not count. A cold run is about 20 requests per stock
-(fetch), 5-6 per fund (etf), 7-9 for macro, 1 per name for news, 3 per stock and 2 per fund for returns, and
+The request quota. Eulerpool's Free plan has a monthly quota (10,000 requests since 2027-01, with no daily
+limit; before that 1,000, and 100 a day; the vendor's headers state the current limit), and answers 429 once
+it is used up; failed calls and cache hits do not count. A cold run is about 20 requests per stock
+(fetch), 5-6 per fund (etf), 8-10 for macro, 1 per name for news, 2-5 per stock and 2 per fund for returns, and
 about 300 for the screen (returns --screen, screen enrich). Every command reports "requests", the vendor's
 "quota" (limit, remaining, reset, window, as_of: the X-RateLimit headers, which the API enforces; the account
 portal may count differently) and "today" (this machine's requests on the UTC date, retries included, against
@@ -51,7 +51,7 @@ body carries limit and usage, when no requests remain, when Retry-After is beyon
 comes back on the second retry; after one, nothing more is asked in that run (a daily one also stops later
 runs until 00:00 UTC), and its machine fields are kept for pb ep quota.
 The cache. Successful answers stay cached and answer again within their lifetime (data/config.yaml
-eulerpool.cache): quote_hours (ohlcv, etf/quotes, overview; default 12) and fundament_days (statements,
+eulerpool.cache): quote_hours (candles, ohlcv, etf/quotes, overview; default 12) and fundament_days (statements,
 dividends, profile, estimates, holdings; default 7); news keeps 6 hours and macro 12. A stock's answer from
 before its last EARNINGS date in broker.yaml is asked again. A file built from cached answers says how old
 they are: "fetched" (and sections_fetched for a light refresh) beside its as_of, "fetched" in a returns block.
@@ -123,15 +123,20 @@ func epFetchCmd(e *env) *cobra.Command {
 		Short: "Fetch the Eulerpool dossier of stocks into data/stocks/<T>/financial_data.yaml",
 		Long: `About 20 requests per name when cold. Writes data/stocks/<T>/financial_data.yaml (20–35 KB):
 identity, data_gaps, price (CAGRs, monthly closes), ratios (payout, Debt/FCF, PEGY), analyst targets and
-estimates, TTM/annual/quarterly statements, dividend_history (streaks, CAGRs, by fiscal year), shares,
+estimates, TTM/annual/quarterly statements, dividend_history (streaks, CAGRs, by fiscal year, up to the
+price's day; later payments under upcoming, each declared or estimated), shares,
 insider transactions. A 404 (not covered, e.g. a preferred share) is reported and the run goes on.
 
 Light refresh, for a name that already has a file:
   --sections LIST  renews only these blocks and keeps the rest (no profile request: the ISIN and country
                    come from the file); without a file the fetch is full. Requests per section:
                      quarterly 4 (quarterly statements + TTM)   annual 3 (+1, the quarterly balance sheet)
-                     dividends 3   analyst 2   price 2   ratios 2 (metrics, valuation history)
-                     ownership 2   insider 1
+                     dividends 2 (desk/dividends, safety; +2, equity/dividends and its totals by year, where
+                     desk/dividends has nothing or converts the payments to another currency)
+                     price 2 (+1, ohlcv, where the candles are of a listing in another currency)
+                     analyst 2   ratios 2 (metrics, valuation history)   ownership 2   insider 1
+                   Two are a second source with holes, and no full fetch asks for them:
+                     segments 1 (revenue by segment and region)   filings 1 (links to the company's reports)
                    The derived figures (payout, yield, PEGY, share-count trend) are recomputed; the file's
                    as_of stays the last full fetch and sections_as_of dates each renewed block.
   --reported       only the names with new results since their quarterly data: an EARNINGS date in
@@ -170,6 +175,7 @@ Examples:
   pb ep fetch --watchlist --reported --estimate
   pb ep fetch KO --sections price,analyst
   pb ep fetch --watchlist --gaps-only --estimate
+  pb ep fetch KO --sections segments,filings
   pb ep fetch KO --only equity/dividends`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ts, err := e.targets(args, watch, kindStock)
@@ -355,11 +361,14 @@ func epMacroCmd(e *env) *cobra.Command {
 	var watch bool
 	var countries string
 	var back, ahead int
+	var noMeetings bool
 	c := &cobra.Command{
 		Use:   "macro [--watchlist] [--countries DE,US,...]",
 		Short: "Fetch macro data for the watchlist's countries into data/macro.yaml",
-		Long: `7–9 requests: policy rates, US rates, FX against the home currency (1m and 1y change), CPI, the macro calendar
-(60 days back, 28 ahead) and country risk. The country pack's macro_areas are always included; --watchlist adds the
+		Long: `8–10 requests: policy rates, US rates, FX against the home currency (1m and 1y change; the market's rate
+where an ECB fixing is missing or over a week old, one request more each), CPI, the macro calendar
+(60 days back, 28 ahead), the next meetings of the ECB, the Fed and the Bank of England (--no-meetings leaves
+them out) and country risk. The country pack's macro_areas are always included; --watchlist adds the
 countries of the watched stocks, from watchlist.yaml and financial_data.yaml (both when they differ: an ADR is
 listed in the US but its home country's macro and risk still matter).
 pb derive reads the FX block to convert market caps into USD, so run this before derive.
@@ -378,7 +387,7 @@ Example:
 				return err
 			}
 			defer cl.SaveQuota()
-			m, err := cl.Macro(cmd.Context(), cs, eulerpool.MacroOptions{LookbackDays: back, AheadDays: ahead, Home: pack.Home(), BaseAreas: pack.Active().Country.MacroAreas, Currencies: pack.Active().Strategy.IncomeCurrencies})
+			m, err := cl.Macro(cmd.Context(), cs, eulerpool.MacroOptions{LookbackDays: back, AheadDays: ahead, NoMeetings: noMeetings, Home: pack.Home(), BaseAreas: pack.Active().Country.MacroAreas, Currencies: pack.Active().Strategy.IncomeCurrencies})
 			if eulerpool.Limited(err) {
 				note, _ := e.keptNote(err, "macro.yaml")
 				return fmt.Errorf("%w (%s)", err, strings.Replace(note, eulerpool.LimitHeadline(err)+"; ", "", 1))
@@ -397,6 +406,7 @@ Example:
 	c.Flags().StringVar(&countries, "countries", "", "comma-separated alpha-2 countries to add")
 	c.Flags().IntVar(&back, "lookback-days", 0, "calendar days back (default 60)")
 	c.Flags().IntVar(&ahead, "ahead-days", 0, "calendar days ahead (default 28)")
+	c.Flags().BoolVar(&noMeetings, "no-meetings", false, "leave out the central banks' meeting dates (one request less)")
 	return c
 }
 

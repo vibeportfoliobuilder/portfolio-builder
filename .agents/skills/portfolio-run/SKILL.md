@@ -29,7 +29,7 @@ On Claude with the Artifact tool you may instead publish `data/report/index.html
 5. `./pb watchlist from-picks data/runs/$RUN/picks/$RUN.json --run $RUN` writes `data/watchlist.yaml`. Fill the picked-names table in `screen_notes.md`. A stage-1 pick (broker figures only) gets its Eulerpool data in step 2, like every watchlist name.
 
 ## 2. Data for the watchlist
-**Mind the Eulerpool quota first.** The Free plan has a monthly request quota (its headers state the limit and the reset, the 1st of the month at 00:00 UTC) and a daily limit (100 a day in 2026-12, until 00:00 UTC); a cold watchlist can cost more than either. `./pb ep quota` shows both, free: `quota` (the month, from the vendor's headers) and `today` (this machine's requests on the UTC date, counted here). Before the fetches:
+**Mind the Eulerpool quota first.** The Free plan has a monthly request quota (10,000 in 2027-01; its headers state the limit and the reset, the 1st of the month at 00:00 UTC). A daily limit (100 a day in 2026-12) was not in force in 2027-01; where one returns, `pb` says so. `./pb ep quota` shows both, free: `quota` (the month, from the vendor's headers) and `today` (this machine's requests on the UTC date, counted here). Before the fetches:
 ```sh
 ./pb ep quota                                    # the month and today, free
 ./pb ep fetch --watchlist --gaps-only --estimate # after the syncs and pb edgar below: only what they lack; nothing is asked

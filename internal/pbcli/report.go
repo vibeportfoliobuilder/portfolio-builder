@@ -251,7 +251,7 @@ func (e *env) reportDoc(run string) (*reportDoc, error) {
 		}
 		t := dirName(it.Ticker)
 		n := reportName{Ticker: it.Ticker, Name: it.Name, Kind: it.Kind, Country: it.Country, Currency: it.Currency, Sector: it.Sector,
-			Derived: e.readAny(dir, t, "derived.yaml"), Financial: pruneFinancial(e.readAny(dir, t, "financial_data.yaml")),
+			Derived: e.readAny(dir, t, "derived.yaml"), Financial: pruneFinancial(e.financialByPriceDay(dir, t)),
 			HumanView: e.readAny(dir, t, "human_view.yaml"), Broker: e.readAny(dir, t, broker.File),
 			Sections: sections[strings.ToUpper(it.Ticker)]}
 		if ed, ok := e.readAny(dir, t, "edgar.yaml").(map[string]any); ok {
@@ -448,6 +448,7 @@ func pruneFinancial(v any) any {
 	delete(m, "shares")
 	if d, ok := m["dividend_history"].(map[string]any); ok {
 		delete(d, "payments")
+		delete(d, "upcoming") // derived.yaml upcoming_dividends, which says "not stated" where there is no status
 	}
 	if ins, ok := m["insider_transactions"].(map[string]any); ok {
 		delete(ins, "recent")

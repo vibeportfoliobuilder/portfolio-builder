@@ -6,6 +6,7 @@ package returns
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -259,17 +260,18 @@ func cagr(from, to float64, years int) *float64 {
 	return round(math.Pow(to/from, 1/float64(years))*100-100, 2)
 }
 
-// TTMYield is the dividends with an ex-date in the year to the last ex-date over the price; zero
-// when nothing was paid for more than 400 days, nil without a price or a ledger.
+// TTMYield is the trailing year's dividends (TrailingYear, to the day now falls on: the price's) over the
+// price; zero when nothing was paid for more than 400 days, nil without a price or a ledger.
 func TTMYield(ps []Payment, price float64, now time.Time) *float64 {
+	ps = PaidBy(ps, now.Format(time.DateOnly))
 	if price <= 0 || len(ps) == 0 {
 		return nil
 	}
 	last := ""
+	dates := make([]string, 0, len(ps))
 	for _, p := range ps {
-		if p.ExDate > last {
-			last = p.ExDate
-		}
+		last = max(last, p.ExDate)
+		dates = append(dates, p.ExDate)
 	}
 	lt, err := time.Parse("2006-01-02", last[:min(10, len(last))])
 	if err != nil {
@@ -279,8 +281,7 @@ func TTMYield(ps []Payment, price float64, now time.Time) *float64 {
 		z := 0.0
 		return &z
 	}
-	// 350 days, as the dossier: an annual payer's ex-date drifts a few days earlier each year.
-	from := lt.AddDate(0, 0, -350).Format("2006-01-02")
+	from, _, _ := TrailingYear(dates, now.Format(time.DateOnly))
 	// The usual count a year, from the three years to the last ex-date: an annual payer whose
 	// ex-date moved six weeks earlier must not count two dividends in one trailing year.
 	from3 := lt.AddDate(-3, 0, 0).Format("2006-01-02")
@@ -296,7 +297,9 @@ func TTMYield(ps []Payment, price float64, now time.Time) *float64 {
 	}
 	first, _ := time.Parse("2006-01-02", sortedPayments(ps)[0].ExDate[:10])
 	span := math.Min(3, lt.Sub(first).Hours()/24/365.25)
-	if freq := int(math.Round(float64(n3) / span)); span >= 2 && freq >= 1 && len(in) > freq {
+	// A ledger with holes has too few payments in three years: the usual gap between two then says more.
+	freq := max(int(math.Round(float64(n3)/span)), perYear(dates, from3))
+	if span >= 2 && freq >= 1 && len(in) > freq {
 		in = in[len(in)-freq:]
 	}
 	var sum float64
@@ -304,6 +307,27 @@ func TTMYield(ps []Payment, price float64, now time.Time) *float64 {
 		sum += a
 	}
 	return round(sum/price*100, 2)
+}
+
+// perYear is the payments a year the usual gap between the ex-dates after from makes; 0 with too few.
+func perYear(dates []string, from string) int {
+	var gaps []float64
+	prev := time.Time{}
+	for _, d := range slices.Sorted(slices.Values(dates)) {
+		t, err := time.Parse(time.DateOnly, d[:min(10, len(d))])
+		if err != nil {
+			continue
+		}
+		if !prev.IsZero() && d > from {
+			gaps = append(gaps, t.Sub(prev).Hours()/24)
+		}
+		prev = t
+	}
+	if len(gaps) < 3 {
+		return 0
+	}
+	slices.Sort(gaps)
+	return int(math.Round(365.25 / max(1, gaps[len(gaps)/2])))
 }
 
 // monthlyReturns pairs a name's and a benchmark's simple monthly returns over common months.

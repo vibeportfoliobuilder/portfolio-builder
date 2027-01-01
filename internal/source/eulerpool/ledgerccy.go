@@ -76,10 +76,55 @@ func (d *Dossier) TTMPerShareIn(ccy string) *float64 {
 
 func (d *Dossier) priceMoney() string { return cmp.Or(d.PriceCurrency, d.Currency) }
 
+// DeclaredTTM is the trailing dividend in the currency the company declares in, its payments and that
+// currency, where the ledger is in another one; ok false otherwise.
+func (d *Dossier) DeclaredTTM() (ttm float64, ps []Payment, ccy string, ok bool) {
+	if d.Dividends == nil || d.Dividends.Declared == nil || d.Dividends.TTMPerShare != nil && *d.Dividends.TTMPerShare == 0 {
+		return 0, nil, "", false
+	}
+	k := d.Dividends.Declared
+	from, to, ok := d.trailingWindow(k.Payments)
+	if !ok {
+		return 0, nil, "", false
+	}
+	for _, p := range k.Payments {
+		if p.ExDate > from && p.ExDate <= to {
+			ps = append(ps, p)
+		}
+	}
+	// Another number of payments than the ledger's year: a row is missing or in another currency.
+	return *round(f(sumDPS(ps)), 6), ps, k.Currency, len(ps) > 0 && len(ps) == len(d.TrailingPayments())
+}
+
+// SetDeclaredRate gives the units of the price's currency one unit of the declared currency is worth.
+func (d *Dossier) SetDeclaredRate(rate float64) {
+	if d.Dividends != nil {
+		h := *d.Dividends
+		h.declaredRate = rate
+		d.Dividends = &h
+	}
+}
+
+// YieldBasis is the trailing dividend the yield rests on, in the price's currency: the payments in the
+// currency the company declares in where the file has them and the rate is known, else the ledger's.
+// declared says which.
+func (d *Dossier) YieldBasis() (ttm *float64, declared bool) {
+	if v, _, ccy, ok := d.DeclaredTTM(); ok {
+		switch {
+		case sameMoney(ccy, d.priceMoney()):
+			return &v, true
+		case d.Dividends.declaredRate > 0:
+			return f(v * d.Dividends.declaredRate), true
+		}
+	}
+	return d.TTMPerShareIn(d.priceMoney()), false
+}
+
 // trailingYield is the trailing dividend over the price, both in the price's currency; nil without a
 // price, a dividend or the rate between them.
 func (d *Dossier) trailingYield() *float64 {
-	ttm, p := d.TTMPerShareIn(d.priceMoney()), d.Price.Current
+	ttm, _ := d.YieldBasis()
+	p := d.Price.Current
 	if ttm == nil || p == nil || *p <= 0 {
 		return nil
 	}

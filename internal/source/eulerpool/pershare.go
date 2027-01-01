@@ -171,15 +171,11 @@ func UnsplitLedger(d *Dossier, k float64, from string) string {
 	if n == 0 {
 		return ""
 	}
-	if lastEx, ok := parseDay(h.LastExDate); ok {
-		win := day(lastEx.AddDate(0, 0, -ttmWindowDays))
-		ttm := 0.0
-		for _, p := range h.Payments {
-			if p.ExDate > win {
-				ttm += p.DPS
-			}
-		}
-		h.TTMPerShare = round(&ttm, 6)
+	for i := range h.Upcoming {
+		h.Upcoming[i].DPS = *round(f(h.Upcoming[i].DPS/k), 6)
+	}
+	if len(h.Payments) > 0 {
+		h.TTMPerShare = round(f(sumDPS(d.TrailingPayments())), 6)
 		if p := d.Price.Current; p != nil && *p > 0 {
 			h.Yield = d.trailingYield()
 		}

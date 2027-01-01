@@ -42,6 +42,7 @@ func (e *env) connectorReturns(kind, ticker string, acc bool, fundYield *float64
 		for _, p := range led.Payments {
 			in.Payments = append(in.Payments, returns.Payment{ExDate: p.Date(), Amount: p.PerShare})
 		}
+		in.Payments = returns.PaidBy(in.Payments, now.Format(time.DateOnly))
 		h := led.History
 		in.DividendGrowth = map[string]*float64{"1y": h.CAGR1y, "3y": h.CAGR3y, "5y": h.CAGR5y, "10y": h.CAGR10y}
 		src = append(src, led.Origin.Source)

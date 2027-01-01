@@ -1,7 +1,8 @@
 package eulerpool
 
 // series.go - the cheap reads behind pb ep returns: an 11-year monthly price series and the
-// whole dividend ledger, without the ~20-request dossier. 3 requests per stock, 2 per fund.
+// whole dividend ledger, without the ~20-request dossier. 2 requests per stock (up to 5 where a route's
+// answer cannot be used), 2 per fund.
 
 import (
 	"cmp"
@@ -31,11 +32,13 @@ type StockSeries struct {
 	// Currency is what the vendor states for the closes, PaymentsCurrency a stated one of the payments that
 	// differs from it: then no yield and no total return can be read from the two. "" is not stated, or the same.
 	Currency, PaymentsCurrency string
-	Gaps                       []string
+	// Source names the routes the payments and their yearly totals came from.
+	Source string
+	Gaps   []string
 }
 
-// StockSeries reads charting/ohlcv (11 years, the dossier's own window so a same-day fetch is
-// a cache hit), equity/dividends and equity/dividends-by-fy. scale converts the quote unit
+// StockSeries reads the daily closes (11 years, the dossier's own window so a same-day fetch is a cache
+// hit) and the dividend ledger, each from its first route that can be used. scale converts the quote unit
 // (0.01 for an LSE line quoted in pence) where the vendor does not state one; the ledger is already in
 // the currency.
 func (c *Client) StockSeries(ctx context.Context, isin string, scale float64) (*StockSeries, error) {
@@ -45,11 +48,14 @@ func (c *Client) StockSeries(ctx context.Context, isin string, scale float64) (*
 	now := c.now().UTC()
 	today := now.Truncate(24 * time.Hour)
 	out := &StockSeries{ISIN: isin, DividendCAGR: map[string]*float64{}}
-	o, err := c.OHLCV(ctx, isin, today.AddDate(-priceYears, 0, 0), today.Add(24*time.Hour))
+	want := ""
+	if scale != 1 {
+		want = "GBP"
+	}
+	o, err := c.DailyCloses(ctx, isin, want, today.AddDate(-priceYears, 0, 0), today.Add(24*time.Hour))
 	if c.Estimate {
 		// Each route below is counted whatever the one before it answered.
-		_, _ = c.Dividends(ctx, isin)
-		_, _ = c.DividendsByFY(ctx, isin)
+		_, _ = c.ledger(ctx, isin, "", now)
 		return nil, cmp.Or(err, ErrEstimated)
 	}
 	if err != nil {
@@ -70,7 +76,8 @@ func (c *Client) StockSeries(ctx context.Context, isin string, scale float64) (*
 	if len(out.Closes) == 0 {
 		return nil, errors.New("eulerpool: no daily prices for " + isin)
 	}
-	pays, err := c.Dividends(ctx, isin)
+	led, err := c.ledger(ctx, isin, "", now)
+	out.Gaps = append(out.Gaps, led.gaps...)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		out.Gaps = append(out.Gaps, "eulerpool: no dividend ledger (http 404)")
@@ -80,12 +87,16 @@ func (c *Client) StockSeries(ctx context.Context, isin string, scale float64) (*
 		}
 		out.Gaps = append(out.Gaps, "eulerpool: dividend ledger failed: "+err.Error())
 	}
-	for _, p := range pays {
-		if p.Amount.OK && p.Amount.V > 0 && p.ExDate != "" {
-			out.Payments = append(out.Payments, Payment{ExDate: day10(p.ExDate), PayDate: p.PayDate, DPS: *round(&p.Amount.V, 6)})
-			if c, _ := core.CurrencyOf(p.Currency); c != "" && ccy != "" && c != ccy && day10(p.ExDate) >= out.Closes[0].Month {
-				out.PaymentsCurrency = c
-			}
+	on := cmp.Or(out.PriceAsOf, day(now))
+	var ahead []Payment
+	for _, p := range led.rows {
+		if day10(p.ExDate) > on { // announced, not paid by the day of the last close
+			ahead = append(ahead, Payment{ExDate: day10(p.ExDate), DPS: *round(&p.Amount.V, 6)})
+			continue
+		}
+		out.Payments = append(out.Payments, Payment{ExDate: day10(p.ExDate), PayDate: p.PayDate, DPS: *round(&p.Amount.V, 6)})
+		if c, _ := core.CurrencyOf(p.Currency); c != "" && ccy != "" && c != ccy && day10(p.ExDate) >= out.Closes[0].Month {
+			out.PaymentsCurrency = c
 		}
 	}
 	slices.SortFunc(out.Payments, func(a, b Payment) int { return strings.Compare(a.ExDate, b.ExDate) })
@@ -100,6 +111,15 @@ func (c *Client) StockSeries(ctx context.Context, isin string, scale float64) (*
 			out.DividendCAGR = calendarCAGR(out.Payments, now.Year())
 			return out, nil
 		}
+	}
+	out.Source = "equity/dividends + equity/dividends-by-fy"
+	if led.desk {
+		out.Source = SourceDesk + " (growth on calendar years)"
+		year := func(ex string) int { y, _ := strconv.Atoi(ex[:min(4, len(ex))]); return y }
+		h := &DividendHistory{PaymentsPerYear: led.perYear, ByFY: yearsByDate(out.Payments, nil, led.perYear, year,
+			func(y int) string { return fmt.Sprintf("%04d-12-31", y) }, on)}
+		out.fromYears(h)
+		return out, nil
 	}
 	fy, err := c.DividendsByFY(ctx, isin)
 	if err != nil {
@@ -122,10 +142,23 @@ func (c *Client) StockSeries(ctx context.Context, isin string, scale float64) (*
 		h.ByFY = append(h.ByFY, t)
 	}
 	slices.SortFunc(h.ByFY, func(a, b FYTotal) int { return a.FiscalYear - b.FiscalYear })
-	streaks(h)
-	out.DividendCAGR = map[string]*float64{"1y": h.CAGR1y, "3y": h.CAGR3y, "5y": h.CAGR5y, "10y": h.CAGR10y}
-	out.NoCutYears, out.IncreaseYears = h.NoCutYears, h.IncreaseStreakYears
+	if len(ahead) > 0 {
+		slices.SortFunc(ahead, func(a, b Payment) int { return strings.Compare(a.ExDate, b.ExDate) })
+		yearEnd := ""
+		for _, r := range fy {
+			yearEnd = max(yearEnd, day10(r.FYEnd))
+		}
+		d := &Dossier{Years: []Period{{PeriodEnd: yearEnd}}}
+		h.openYears(slices.Concat(out.Payments, ahead), on, func(ex string) int { return fyOf(d, ex) })
+	}
+	out.fromYears(h)
 	return out, nil
+}
+
+func (s *StockSeries) fromYears(h *DividendHistory) {
+	streaks(h)
+	s.DividendCAGR = map[string]*float64{"1y": h.CAGR1y, "3y": h.CAGR3y, "5y": h.CAGR5y, "10y": h.CAGR10y}
+	s.NoCutYears, s.IncreaseYears = h.NoCutYears, h.IncreaseStreakYears
 }
 
 // fatal reports an error that ends a series rather than leaving a gap in it: a refused key, a plan

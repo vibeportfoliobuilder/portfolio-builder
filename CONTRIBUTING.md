@@ -173,8 +173,25 @@ working. A count or figure where 0 is real is written whenever its block is pres
   or compare its amounts with the price or the statements directly: `eulerpool.Dossier.TTMPerShareIn`
   converts them, at the `data/macro.yaml` rate `settleLedger` sets. `derived.yaml: yield_fx_note` and
   `yield_fx_source` cite the conversion; without a rate there is no `yield_pct` (`n_a.yield_pct`).
+- `financial_data.yaml: dividend_history` ends at the price's day. `payments`, `ttm_per_share`, `by_fy`, the
+  streaks and the growth hold only what went ex by then; later payments are `upcoming[]` with `status`
+  `declared` or `estimated`, absent when the source does not say: show that as "not stated", never as
+  declared. A file from before v0.2.8 mixes them: `Dossier.ToPriceDay` (`priceday.go`; `settleLedger` calls
+  it) sorts it in memory, and `dividendsByPriceDay` does so for a reader of the raw fields. The trailing year
+  is `returns.TrailingYear`: while the next payment is not overdue it runs back from the last ex-date (a
+  ledger can lag by weeks), else from the price's day. `source` names the route: `desk/dividends`, or absent
+  for `equity/dividends`, used when the first has nothing or converts payments to another currency
+  (`desk.go`). `vendor_type: special` is the vendor's own mark, compared with the connector's (a data_gaps
+  line where they differ); no amount rests on it. `declared` (`currency`, `source`, `converted`, `payments`) holds the trailing payments in the
+  currency the company declares in, only when `edgar_facts.yaml` states that currency and the ledger is in
+  another; `Dossier.YieldBasis` strikes the yield on it. `derived.yaml` gets `ttm_dividend_used`,
+  `upcoming_dividends` and `yield_currency_note`.
+- `financial_data.yaml: revenue_segments` and `filings` (`pb ep fetch --sections segments,filings`, never part
+  of a full fetch), `macro.yaml: central_bank_meetings` and `fx[].source: market/fx` (the market's rate where
+  an ECB fixing is missing or over a week old) are a second source: the note or the gap line beside each
+  says so.
 - `financial_data.yaml: sections_as_of` (written by `pb ep fetch --sections` / `--reported`):
-  `{quarterly|annual|dividends|analyst|price|ratios|ownership|insider: <date>}`, the date each
+  `{quarterly|annual|dividends|analyst|price|ratios|ownership|insider|segments|filings: <date>}`, the date each
   block was last renewed by a light refresh. The top-level `as_of` stays the date of the last full
   fetch; a block not listed is as old as `as_of`. A full fetch drops the key.
 - `financial_data.yaml: fetched` and `sections_fetched` (same keys as `sections_as_of`), the ETF

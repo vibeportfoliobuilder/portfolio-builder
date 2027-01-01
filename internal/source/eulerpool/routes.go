@@ -16,7 +16,9 @@ type Route struct {
 	Section string
 }
 
-// Routes are every route a dossier fetch asks for, in the order a refresh asks for them.
+// Routes are every route a dossier fetch or a refresh can ask for, in the order a refresh asks for them.
+// A section's second route for the same data (charting/ohlcv, equity/dividends and its by-fy) is asked
+// only when the first cannot be used.
 var Routes = []Route{
 	{"equity/profile", ""},
 	{"equity/income-statement-quarterly", SectionQuarterly},
@@ -27,11 +29,13 @@ var Routes = []Route{
 	{"equity/balancesheet", SectionAnnual},
 	{"equity/cashflowstatement", SectionAnnual},
 	{"equity/overview", SectionPrice},
+	{"equity/candles", SectionPrice},
 	{"charting/ohlcv", SectionPrice},
 	{"equity/metrics", SectionRatios},
 	{"equity/valuation-history", SectionRatios},
 	{"equity/estimates", SectionAnalyst},
 	{"equity/price-target", SectionAnalyst},
+	{"desk/dividends", SectionDividends},
 	{"equity/dividends", SectionDividends},
 	{"equity/dividends-by-fy", SectionDividends},
 	{"equity/dividend-safety", SectionDividends},
@@ -39,6 +43,8 @@ var Routes = []Route{
 	{"sentiment/fund-ownership", SectionOwnership},
 	{"equity/sec-form4", SectionInsider},
 	{"equity/insider-trades-eu", SectionInsider},
+	{"equity/revenue-segments", SectionSegments},
+	{"events/filings", SectionFilings},
 }
 
 // SectionRoutes are the routes a section asks for.

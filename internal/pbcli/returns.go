@@ -45,14 +45,15 @@ func epReturnsCmd(e *env) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "returns <TICKER|ISIN|TICKER=ISIN ...> | --watchlist | --screen [--run D]",
 		Short: "Price CAGR, total return and dividend growth over 1, 5 and 10 years (returns.yaml, screen.yaml)",
-		Long: `Reads an 11-year daily price series and the whole dividend ledger per stock (3 requests:
-charting/ohlcv, equity/dividends, equity/dividends-by-fy; a name fetched today by pb ep fetch is a cache
+		Long: `Reads an 11-year daily price series and the whole dividend ledger per stock (2 requests:
+equity/candles, desk/dividends; charting/ohlcv, equity/dividends and equity/dividends-by-fy where one of
+them answers in another currency or not at all, so up to 5; a name fetched today by pb ep fetch is a cache
 hit) and the quote history per fund (2 requests: etf/profile, etf/quotes; the vendor picks ONE listing per
 ISIN, named in "listing"). Computes per name, in percent a year:
   price_cagr_pct       1y 5y 10y to the latest close
   total_return_pct     1y 5y 10y, each dividend reinvested at its ex-month close, GROSS of withholding
   dividend_growth_pct  1y 3y 5y 10y from fully paid fiscal years (as pb ep fetch)
-  yield_pct            stocks: trailing year to the last ex-date over the last close; funds: the broker's
+  yield_pct            stocks: trailing year to the last close over that close; funds: the broker's
   fetched              the date of the oldest answer used: a cached series can be older than the run (as_of
                        stays the last close's date); a stock's answer from before its last EARNINGS date in
                        broker.yaml is asked again
@@ -186,9 +187,13 @@ func stockReturns(ctx context.Context, cl *eulerpool.Client, isin string, scale 
 		in.Payments = append(in.Payments, returns.Payment{ExDate: p.ExDate, Amount: p.DPS})
 	}
 	f := returns.Compute(in)
-	f.AsOf, f.Source = s.PriceAsOf, "eulerpool charting/ohlcv + equity/dividends + equity/dividends-by-fy"
+	f.AsOf, f.Source = s.PriceAsOf, "eulerpool daily closes + "+cmp.Or(s.Source, "equity/dividends")
 	f.Fetched = log.OldestDay()
-	f.YieldPct = returns.TTMYield(in.Payments, s.LastClose, now)
+	priced := now
+	if t, ok := parseDay(s.PriceAsOf); ok {
+		priced = t
+	}
+	f.YieldPct = returns.TTMYield(in.Payments, s.LastClose, priced)
 	f.Specials = returns.Specials(in.Payments, now)
 	if s.NoCutYears > 0 || s.IncreaseYears > 0 {
 		f.Streaks = map[string]int{"no_cut": s.NoCutYears, "increase": s.IncreaseYears}

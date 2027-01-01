@@ -89,6 +89,25 @@ func TestStatementsOfAnIFRSFilerInItsOwnCurrency(t *testing.T) {
 	}
 }
 
+// Some foreign filers tag only the dividend paid per share; the distributions' own tag wins where both are.
+func TestTheDividendPaidPerShareIsReadWhereItIsTheOnlyOne(t *testing.T) {
+	year := func(y string, v string) string {
+		return `{"start": "` + y + `-01-01", "end": "` + y + `-12-31", "val": ` + v + `, "fp": "FY", "form": "20-F", "filed": "2028-04-20"}`
+	}
+	raw := `{"cik": 9999905, "entityName": "Testco Overseas plc", "facts": {"ifrs-full": {
+	  "DividendsRecognisedAsDistributionsToOwnersPerShare": {"units": {"USD/shares": [` + year("2027", "0.75") + `]}},
+	  "DividendsPaidOrdinarySharesPerShare": {"units": {"USD/shares": [` + year("2026", "0.7") + `,` + year("2027", "0.9") + `]}}
+	}}}`
+	var c CompanyFacts
+	if err := json.Unmarshal([]byte(raw), &c); err != nil {
+		t.Fatal(err)
+	}
+	d := c.Statements("2028-05-01")
+	if len(d.Annual) != 2 || d.Annual[0].DPS == nil || *d.Annual[0].DPS != 0.7 || *d.Annual[1].DPS != 0.75 || d.Annual[0].Currency != "USD" {
+		t.Errorf("%+v", d.Annual)
+	}
+}
+
 func TestStatementsOfAFilerWithNoFieldTaggedIsAGap(t *testing.T) {
 	d := CompanyFacts{CIK: 1, Facts: map[string]map[string]Concept{Taxonomy: {"SomethingElse": concept("USD", fy("2027-01-01", "2027-12-31", 1, 2027, "2028-02-01"))}}}.Statements("2028-03-01")
 	if len(d.Annual) != 0 || len(d.Gaps) != 1 || d.Tags != nil {

@@ -70,7 +70,7 @@ var StatementFields = []FieldTags{
 	// dividend streak can be read as far back as its XBRL history goes.
 	{Field: "dps", Kind: kindPerShare,
 		USGAAP: []string{"CommonStockDividendsPerShareDeclared", "CommonStockDividendsPerShareCashPaid"},
-		IFRS:   []string{"DividendsRecognisedAsDistributionsToOwnersPerShare"}},
+		IFRS:   []string{"DividendsRecognisedAsDistributionsToOwnersPerShare", "DividendsPaidOrdinarySharesPerShare"}},
 }
 
 // Computed fields, named in place of a tag.
