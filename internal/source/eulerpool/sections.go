@@ -164,11 +164,8 @@ func (c *Client) Refresh(ctx context.Context, old *Dossier, sections []string) (
 	} else if d.Dividends != nil && want[SectionPrice] {
 		// The yield is the trailing dividends over the price just renewed.
 		h := *d.Dividends
-		h.Yield = nil
-		if p := d.Price.Current; p != nil && *p > 0 && h.TTMPerShare != nil {
-			h.Yield = round(f(*h.TTMPerShare / *p * 100), 2)
-		}
 		d.Dividends = &h
+		h.Yield = d.trailingYield()
 	}
 	if want[SectionOwnership] {
 		var shares Num

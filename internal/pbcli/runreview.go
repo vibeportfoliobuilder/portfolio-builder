@@ -161,7 +161,9 @@ func (e *env) snapshotName(ticker, kind string) BaselineName {
 		s.PriceCurrency, _ = dig(dv, "price_currency").(string)
 	}
 	s.TTMDPS = numAt(fd, "dividend_history.ttm_per_share")
-	s.DividendCurrency, _ = dig(fd, "dividend_history.currency").(string)
+	if s.Kind == kindStock {
+		s.DividendCurrency = e.ledgerCcy(t)
+	}
 	s.YieldPct = numAt(dv, "yield_pct")
 	s.SafeDividend, _ = dig(dv, "rules.safe_dividend").(string)
 	var hv HumanView
@@ -321,7 +323,9 @@ func (e *env) thenFromHistory(t, dir, run string) BaselineName {
 	if n > 0 && oldest != "" && oldest <= from {
 		b.TTMDPS = ptr(roundN(sum, 6))
 	}
-	b.DividendCurrency, _ = dig(fd, "dividend_history.currency").(string)
+	if dir == "stocks" {
+		b.DividendCurrency = e.ledgerCcy(t)
+	}
 	return b
 }
 

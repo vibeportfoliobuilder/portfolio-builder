@@ -40,10 +40,14 @@ type Derived struct {
 	PriceCurrency            string   `yaml:"price_currency,omitempty" json:"price_currency,omitempty"`
 	// PriceAsOf is financial_data.yaml's price date; StalePrice is set when broker.yaml is newer by
 	// more than a week (derive_fresh.go).
-	PriceAsOf      string              `yaml:"price_as_of,omitempty" json:"price_as_of,omitempty"`
-	StalePrice     *StalePrice         `yaml:"stale_price,omitempty" json:"stale_price,omitempty"`
-	MarketCapUSDm  *float64            `yaml:"market_cap_usd_m,omitempty" json:"market_cap_usd_m,omitempty"`
-	YieldPct       *float64            `yaml:"yield_pct,omitempty" json:"yield_pct,omitempty"`
+	PriceAsOf     string      `yaml:"price_as_of,omitempty" json:"price_as_of,omitempty"`
+	StalePrice    *StalePrice `yaml:"stale_price,omitempty" json:"stale_price,omitempty"`
+	MarketCapUSDm *float64    `yaml:"market_cap_usd_m,omitempty" json:"market_cap_usd_m,omitempty"`
+	YieldPct      *float64    `yaml:"yield_pct,omitempty" json:"yield_pct,omitempty"`
+	// YieldFXNote and YieldFXSource cite the conversion and the dated rates when the dividend and the
+	// price are in different currencies.
+	YieldFXNote    string              `yaml:"yield_fx_note,omitempty" json:"yield_fx_note,omitempty"`
+	YieldFXSource  string              `yaml:"yield_fx_source,omitempty" json:"yield_fx_source,omitempty"`
 	DividendGrowth map[string]*float64 `yaml:"dividend_growth_pct" json:"dividend_growth_pct"`
 	PayoutPct      *float64            `yaml:"payout_pct,omitempty" json:"payout_pct,omitempty"`
 	// PayoutNote explains an absent or corrected payout: "n/a (loss)", a one-off loss quarter.
@@ -242,6 +246,11 @@ Also written (each names its source; a missing input is a data_gaps line or an n
            dated commentary note newer than fair_value that states one (its fair_value field, else one
            figure read from its text) replaces it, the older kept under fair_value_history; P/FV divides
            the price by fair_value_in_price_currency, converted at data/macro.yaml's rates (fx_source).
+  yield    the trailing dividend over the price, in one currency: a ledger in another currency than the
+           price (a euro dividend, a dollar price) is converted at data/macro.yaml's rates (yield_fx_note,
+           yield_fx_source); without a rate there is no yield (n_a.yield_pct) and no PEGY. The ledger's
+           currency is financial_data.yaml's, unless broker.yaml dividend_payments or edgar_facts.yaml
+           states the same amounts in another one (a data_gaps line).
   freshness price_as_of; stale_price (both dates, the broker's price) when broker.yaml is more than 7 days
            newer than financial_data.yaml's price.
   drawdown max_drawdown_pct with max_drawdown_from/to (peak and trough months): returns.yaml, else
@@ -304,6 +313,10 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 	if lyOK && ly.Company != nil {
 		lyPayout = ly.Company.PayoutRatioPct
 	}
+	// The ledger in its own currency first: every check below sets it against the price or the statements.
+	if n := e.settleLedger(t.Ticker, &d, fx); n != "" {
+		repairs = append(repairs, n)
+	}
 	if n := unsplitLedger(&d, lyPayout); n != "" {
 		repairs = append(repairs, n)
 	}
@@ -354,6 +367,7 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 			out.PayoutNote += "; " + note
 		}
 	}
+	e.ledgerYield(&out, d, fx)
 	if h := d.Dividends; h != nil {
 		out.DividendCurrency = normCcy(h.Currency)
 		if h.Yield != nil {
@@ -452,7 +466,9 @@ func (e *env) derive(t target, fx fxTable) (Derived, error) {
 func (e *env) deriveReturns(out *Derived, ticker string, apart bool) {
 	var f returns.Figures
 	ok, _ := e.readYAML(&f, "stocks", ticker, "returns.yaml")
-	out.NA = map[string]string{}
+	if out.NA == nil {
+		out.NA = map[string]string{}
+	}
 	if ok {
 		out.MaxDrawdownPct = f.MaxDrawdownPct
 	}
@@ -468,7 +484,7 @@ func (e *env) deriveReturns(out *Derived, ticker string, apart bool) {
 		}
 		if out.DividendGrowth[k] == nil {
 			why := f.NA["dividend_growth_pct."+k]
-			if out.YieldPct == nil || *out.YieldPct == 0 {
+			if out.NA["yield_pct"] == "" && (out.YieldPct == nil || *out.YieldPct == 0) {
 				why = returns.NoDividend
 			}
 			out.NA["dividend_growth_pct."+k] = cmp.Or(why, returns.NoHistory)

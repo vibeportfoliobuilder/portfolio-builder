@@ -39,28 +39,33 @@ func unsplitLedger(d *eulerpool.Dossier, lyPayoutPct float64) string {
 		return ""
 	}
 	eps := ttmEPS(d)
+	dps := d.TTMPerShareIn(d.Currency) // against EPS and cash dividends, in their currency
+	if dps == nil {
+		return ""
+	}
 	if lyPayoutPct <= 0 || eps <= 0 {
 		if sh := d.Shares.Outstanding; sh != nil && len(d.Years) > 0 {
-			if paid := d.Years[len(d.Years)-1].Statements.DividendsPaid; paid != nil && *paid > 0 && *h.TTMPerShare**sh > 2.5*math.Abs(*paid) {
+			if paid := d.Years[len(d.Years)-1].Statements.DividendsPaid; paid != nil && *paid > 0 && *dps**sh > 2.5*math.Abs(*paid) {
 				return fmt.Sprintf("pb derive: the ledger jumps %.1f× at %s and its trailing dividend × shares is %.1f× FY%d's cash dividends: an unadjusted split or a special? needs a look",
-					jump, from, *h.TTMPerShare**sh/math.Abs(*paid), d.Years[len(d.Years)-1].FiscalYear)
+					jump, from, *dps**sh/math.Abs(*paid), d.Years[len(d.Years)-1].FiscalYear)
 			}
 		}
 		return ""
 	}
 	implied := lyPayoutPct / 100 * eps
-	r := *h.TTMPerShare / implied
+	r := *dps / implied
+	ledger := *dps
 	if r < unsplitMinRatio {
 		return ""
 	}
 	for _, k := range splitFactors {
 		if math.Abs(r/k-1) <= unsplitTolerance && math.Abs(jump/k-1) <= 0.6 {
 			note := eulerpool.UnsplitLedger(d, k, from)
-			return note + fmt.Sprintf(" (broker payout %g%% × EPS %g = %.4g per share against the ledger's %g)", lyPayoutPct, eps, implied, *h.TTMPerShare*k)
+			return note + fmt.Sprintf(" (broker payout %g%% × EPS %g = %.4g per share against the ledger's %g)", lyPayoutPct, eps, implied, ledger)
 		}
 	}
 	return fmt.Sprintf("pb derive: the ledger's trailing dividend %g is %.2f× the broker's payout × EPS (%.4g) and jumps %.1f× at %s; no split factor fits: needs a look",
-		*h.TTMPerShare, r, implied, jump, from)
+		ledger, r, implied, jump, from)
 }
 
 // ttmEPS is the TTM diluted EPS, else net income over the shares outstanding.

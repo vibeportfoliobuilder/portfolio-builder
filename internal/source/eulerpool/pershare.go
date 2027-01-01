@@ -29,7 +29,11 @@ func repairDividendCash(d *Dossier) []string {
 	if h == nil || t == nil || h.TTMPerShare == nil || *h.TTMPerShare <= 0 || sh == nil || *sh <= 0 || !sameCurrency(d) {
 		return nil
 	}
-	implied := *h.TTMPerShare * *sh
+	dps := d.TTMPerShareIn(d.Currency)
+	if dps == nil {
+		return nil // the ledger is in another currency than the statements, and no rate is known
+	}
+	implied := *dps * *sh
 	cash := 0.0
 	if t.Statements.DividendsPaid != nil {
 		cash = math.Abs(*t.Statements.DividendsPaid)
@@ -39,16 +43,16 @@ func repairDividendCash(d *Dossier) []string {
 	case r >= perShareLow && r <= perShareHigh:
 		return nil
 	case r > perShareMissing && (r < perShareUnitLow || r > perShareUnitHigh):
-		return []string{fmt.Sprintf("pb repair: TTM cash dividends paid %s is %.2f× the ledger's %g per share × %s m shares = %s; too far apart for a window error (scrip, units or a split?), left as is: needs a look",
-			num(cash), r, *h.TTMPerShare, num(*sh), num(implied))}
+		return []string{fmt.Sprintf("pb repair: TTM cash dividends paid %s is %.2f× the ledger's %s per share × %s m shares = %s; too far apart for a window error (scrip, units or a split?), left as is: needs a look",
+			num(cash), r, d.perShareText(*dps), num(*sh), num(implied))}
 	}
 	why := fmt.Sprintf("%.2f×: the vendor's trailing window, or cash lagging the ex-dates", r)
 	if r <= perShareMissing {
 		why = "the cash line is missing"
 	}
 	t.Statements.DividendsPaid = round(&implied, 2)
-	return []string{fmt.Sprintf("pb repair: TTM cash dividends paid %s against the ledger's %g per share × %s m shares = %s (%s); the payout, FCF and OCF payouts use the per-share figure",
-		num(cash), *h.TTMPerShare, num(*sh), num(implied), why)}
+	return []string{fmt.Sprintf("pb repair: TTM cash dividends paid %s against the ledger's %s per share × %s m shares = %s (%s); the payout, FCF and OCF payouts use the per-share figure",
+		num(cash), d.perShareText(*dps), num(*sh), num(implied), why)}
 }
 
 // perShareEarnings puts the payout and the P/E on per-share figures when the TTM net income does not
@@ -71,9 +75,9 @@ func perShareEarnings(d *Dossier) []string {
 	}
 	r := &d.Ratios
 	var did []string
-	if h := d.Dividends; h != nil && h.TTMPerShare != nil && *h.TTMPerShare > 0 {
-		r.PayoutRatio = round(f(*h.TTMPerShare/eps*100), 2)
-		did = append(did, fmt.Sprintf("payout %g%% = %g / %g", *r.PayoutRatio, *h.TTMPerShare, eps))
+	if dps := d.TTMPerShareIn(d.Currency); dps != nil && *dps > 0 {
+		r.PayoutRatio = round(f(*dps/eps*100), 2)
+		did = append(did, fmt.Sprintf("payout %g%% = %s / %g", *r.PayoutRatio, d.perShareText(*dps), eps))
 	}
 	if p := d.Price.Current; p != nil && *p > 0 {
 		r.PE = round(f(*p/eps), 2)
@@ -177,7 +181,7 @@ func UnsplitLedger(d *Dossier, k float64, from string) string {
 		}
 		h.TTMPerShare = round(&ttm, 6)
 		if p := d.Price.Current; p != nil && *p > 0 {
-			h.Yield = round(f(ttm / *p * 100), 2)
+			h.Yield = d.trailingYield()
 		}
 	}
 	restreak(h)

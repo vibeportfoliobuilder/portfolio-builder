@@ -161,6 +161,7 @@ type Statements struct {
 
 // DividendHistory is the ledger summarised: per-FY totals in full, payments for three years.
 type DividendHistory struct {
+	// Currency is the one the vendor states for the payments, which is not always the price's.
 	Currency            string    `yaml:"currency"`
 	PaymentsPerYear     *float64  `yaml:"payments_per_year,omitempty"`
 	TTMPerShare         *float64  `yaml:"ttm_per_share,omitempty"`
@@ -176,6 +177,8 @@ type DividendHistory struct {
 	LastExDate          string    `yaml:"last_ex_date,omitempty"`
 	ByFY                []FYTotal `yaml:"by_fy,omitempty"`
 	Payments            []Payment `yaml:"payments,omitempty"`
+	// priceRate is SetLedgerRate's, in memory only.
+	priceRate float64
 }
 
 // FYTotal is one fiscal year's dividends per share. Normalised rescales a year whose payment
@@ -701,6 +704,12 @@ func finishRatios(d *Dossier) {
 	if d.Dividends != nil {
 		r.DividendYield = d.Dividends.Yield
 	}
+	finishPEGY(d)
+}
+
+// finishPEGY derives PEGY from the P/E, the estimates and the yield.
+func finishPEGY(d *Dossier) {
+	r := &d.Ratios
 	if r.PE == nil || d.Analyst == nil || len(d.Years) == 0 {
 		return
 	}
@@ -811,11 +820,12 @@ func (c *Client) fetchDividends(ctx context.Context, s *fetchState, isin, ticker
 		return
 	}
 	slices.SortFunc(ledger, func(a, b Dividend) int { return strings.Compare(a.ExDate, b.ExDate) })
-	var inPence []string // the ex-dates of the payments that were in pence
-	if scale != 1 {
-		inPence = ledgerToPounds(ledger, s.d.Price.MonthlyCloses)
+	ledger, other, ccy, inPence := oneCurrency(ledger, s.d.Currency, scale != 1)
+	pounds := scale != 1 && sameMoney(ccy, "GBP")
+	if pounds {
+		inPence = ledgerToPounds(ledger, s.d.Price.MonthlyCloses) // the ex-dates of the payments that were in pence
 	}
-	h := &DividendHistory{Currency: s.d.Currency, LedgerSpan: year4(ledger[0].ExDate) + ".." + year4(ledger[len(ledger)-1].ExDate), LastExDate: ledger[len(ledger)-1].ExDate}
+	h := &DividendHistory{Currency: ccy, LedgerSpan: year4(ledger[0].ExDate) + ".." + year4(ledger[len(ledger)-1].ExDate), LastExDate: ledger[len(ledger)-1].ExDate}
 	// The ledger lags payments by weeks, so the trailing year ends at the last ex-date, not today.
 	lastEx, _ := parseDay(h.LastExDate)
 	from, cut := day(lastEx.AddDate(0, 0, -ttmWindowDays)), day(now.AddDate(-paymentYears, 0, 0))
@@ -833,9 +843,14 @@ func (c *Client) fetchDividends(ctx context.Context, s *fetchState, isin, ticker
 		s.gap("eulerpool: no dividend since %s; the trailing yield is zero", h.LastExDate)
 	}
 	h.TTMPerShare = round(&ttm, 6)
-	if p := s.d.Price.Current; p != nil && *p > 0 {
-		h.Yield = round(f(ttm / *p * 100), 2)
+	if n := len(other); n > 0 {
+		s.gap("eulerpool: %d dividend payments are in another currency than the newest one (%s) and are left out of the ledger (last ex %s %s)", n, ccy, other[n-1].ExDate, other[n-1].Currency)
+		if other[n-1].ExDate > from {
+			h.TTMPerShare = nil // the trailing year was paid in two currencies: no sum
+		}
 	}
+	s.d.Dividends = h
+	h.Yield = s.d.trailingYield()
 	fy, err := c.DividendsByFY(ctx, isin)
 	s.soft(ctx, "dividends by fiscal year", err)
 	for _, r := range fy {
@@ -856,11 +871,10 @@ func (c *Client) fetchDividends(ctx context.Context, s *fetchState, isin, ticker
 		}
 	}
 	slices.SortFunc(h.ByFY, func(a, b FYTotal) int { return a.FiscalYear - b.FiscalYear })
-	if n := len(inPence); n > 0 {
+	if n := len(inPence); n > 0 && pounds {
 		s.gap("eulerpool: %d dividend payments were in pence against a GBP price (over a quarter of the price); divided by 100, and their fiscal years summed again from the ledger", n)
 	}
 	streaks(h)
-	s.d.Dividends = h
 	s.vendorGap(gapSpecial)
 	if ticker == "" {
 		return

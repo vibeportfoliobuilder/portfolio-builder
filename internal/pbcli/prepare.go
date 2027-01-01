@@ -7,6 +7,7 @@ package pbcli
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -547,11 +548,19 @@ func (p *preparer) fields(rel string, fields []string, cmd, ticker string) strin
 	doc := &yaml.Node{Kind: yaml.MappingNode}
 	var missing, cuts []string
 	wrong := p.growthAcrossUnits(rel, ticker)
+	ledger := p.ledgerRelabelled(rel, ticker)
 	for _, f := range fields {
-		if wrong != "" && strings.HasPrefix(f, "price.cagr_") {
+		if wrong != "" && strings.HasPrefix(f, "price.cagr_") || ledger != "" && (f == "dividend_history.currency" || f == "dividend_history.yield") {
 			continue
 		}
 		x := dig(v, f)
+		if m, ok := x.(map[string]any); ok && ledger != "" && f == "ratios" {
+			m = maps.Clone(m)
+			for _, k := range []string{"dividend_yield", "pegy", "pegy_basis"} {
+				delete(m, k)
+			}
+			x = m
+		}
 		if absent(x) {
 			missing = append(missing, f)
 			continue
@@ -575,7 +584,7 @@ func (p *preparer) fields(rel string, fields []string, cmd, ticker string) strin
 			b.WriteString("```yaml\n" + string(y) + "```\n")
 		}
 	}
-	b.WriteString(wrong)
+	b.WriteString(wrong + ledger)
 	if len(missing) > 0 {
 		fmt.Fprintf(&b, "- %s (not in %s): %s\n", unavailable, rel, strings.Join(missing, ", "))
 	}
@@ -599,6 +608,21 @@ func (p *preparer) growthAcrossUnits(rel, ticker string) string {
 		return ""
 	}
 	return "- Not shown (price.cagr_1y, price.cagr_5y, price.cagr_10y): price.monthly_closes are in another unit or currency than price.current; read `./pb get " + ticker + " derived.yaml price_cagr_pct`\n"
+}
+
+// ledgerRelabelled is the line that stands for the currency and the yield of a stock file whose dividend
+// ledger is in another currency than it states (settleLedger); "" when the file's is right.
+func (p *preparer) ledgerRelabelled(rel, ticker string) string {
+	t := dirName(ticker)
+	if rel != "stocks/"+t+"/financial_data.yaml" {
+		return ""
+	}
+	var d eulerpool.Dossier
+	if ok, err := p.e.readYAML(&d, "stocks", t, "financial_data.yaml"); !ok || err != nil || p.e.settleLedger(t, &d, p.e.fxTable()) == "" {
+		return ""
+	}
+	return "- Not shown (dividend_history.currency, dividend_history.yield, ratios.dividend_yield, ratios.pegy): the dividend ledger's amounts are in " + d.Dividends.Currency +
+		", not the file's currency; read `./pb get " + ticker + " derived.yaml yield_pct yield_fx_note pegy`\n"
 }
 
 // absent says a dug value is missing: nil, an empty list or map, or a list of nothing.

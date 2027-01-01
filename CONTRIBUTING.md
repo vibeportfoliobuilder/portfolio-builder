@@ -164,6 +164,15 @@ working. A count or figure where 0 is real is written whenever its block is pres
   `pb derive` corrects an older file's in `derived.yaml`, and takes `returns.yaml`'s figure where it
   has one. `pb ep returns` states no yield or total return when the vendor states the dividends in
   another currency than the closes (`n_a`: "two currencies").
+- `financial_data.yaml: dividend_history.currency`: the currency the vendor states for the payments,
+  which is not always the price's (a European line of a dollar reporter pays in euro). `yield` is
+  written only when the two are one currency. A file fetched before v0.2.7 has the company's reporting
+  currency there whatever the amounts are in: `settleLedger` (`derive_ledgerccy.go`) corrects it in
+  memory when `broker.yaml: dividend_payments` or `edgar_facts.yaml` states the same amounts in another
+  currency, so read the ledger through `settleLedger` or `vendorDossier`, never the raw key. Never divide
+  or compare its amounts with the price or the statements directly: `eulerpool.Dossier.TTMPerShareIn`
+  converts them, at the `data/macro.yaml` rate `settleLedger` sets. `derived.yaml: yield_fx_note` and
+  `yield_fx_source` cite the conversion; without a rate there is no `yield_pct` (`n_a.yield_pct`).
 - `financial_data.yaml: sections_as_of` (written by `pb ep fetch --sections` / `--reported`):
   `{quarterly|annual|dividends|analyst|price|ratios|ownership|insider: <date>}`, the date each
   block was last renewed by a light refresh. The top-level `as_of` stays the date of the last full

@@ -994,7 +994,7 @@ details.agent > summary { cursor: pointer; font-weight: 600; padding: 8px 0; fon
       row.net_yield_pct = isNum(y) ? y * (1 - rate / 100) : null;
     } else {
       row.ret = n.derived ? { yield_pct: d.yield_pct, dividend_growth_pct: d.dividend_growth_pct, price_cagr_pct: d.price_cagr_pct, total_return_pct: d.total_return_pct, n_a: d.n_a || {} } : { _nf: true, n_a: {} };
-      if (n.derived && !isNum(d.yield_pct)) row.ret.n_a["yield_pct"] = "no dividend";
+      if (n.derived && !isNum(d.yield_pct) && !row.ret.n_a["yield_pct"]) row.ret.n_a["yield_pct"] = "no dividend";
       row.net_yield_pct = r.net_yield_pct;
     }
     return row;

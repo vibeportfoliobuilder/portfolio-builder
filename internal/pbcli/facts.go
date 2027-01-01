@@ -192,7 +192,7 @@ func (e *env) facts(ticker, kind string, n int) factsDoc {
 	v, err := e.readUnder(d.File)
 	var vendor factSource
 	if err == nil {
-		vendor = factSource{kind: dossier.Vendor, origin: dossier.Origin{Source: "financial_data.yaml years"}, rows: vendorYears(v), ttm: e.factsTTM(t, v)}
+		vendor = factSource{kind: dossier.Vendor, origin: dossier.Origin{Source: "financial_data.yaml years"}, rows: vendorYears(v, e.ledgerCcy(t)), ttm: e.factsTTM(t, v)}
 	}
 	srcs, notes, unscaled := e.factSources(t, vendor)
 	d.Notes = notes
@@ -240,10 +240,10 @@ func (e *env) facts(ticker, kind string, n int) factsDoc {
 	return d
 }
 
-// vendorYears is the fiscal years of financial_data.yaml, as stored (millions).
-func vendorYears(v any) []factYear {
+// vendorYears is the fiscal years of financial_data.yaml, as stored (millions); pay is its dividend
+// ledger's currency.
+func vendorYears(v any, pay string) []factYear {
 	ccy, _ := dig(v, "currency").(string)
-	pay, _ := dig(v, "dividend_history.currency").(string)
 	price, _ := dig(v, "price_currency").(string)
 	list, _ := dig(v, "years").([]any)
 	var all []factYear

@@ -195,15 +195,19 @@ func payoutDisagrees(d eulerpool.Dossier, out Derived) string {
 		return ""
 	}
 	eps := d.TTM.Statements.EPSDiluted
-	if eps == nil || *eps <= 0 || !strings.EqualFold(normCcy(h.Currency), normCcy(cmpOr(d.Currency, d.PriceCurrency))) {
+	if eps == nil || *eps <= 0 {
 		return ""
 	}
-	per := *h.TTMPerShare / *eps * 100
+	dps := d.TTMPerShareIn(cmpOr(d.Currency, d.PriceCurrency))
+	if dps == nil {
+		return ""
+	}
+	per := *dps / *eps * 100
 	if math.Abs(per-*out.PayoutPct) <= payoutGapPP {
 		return ""
 	}
 	return fmt.Sprintf("%spayout_pct %s%% (dividends paid over net income, financial_data.yaml ratios.payout_ratio) against %.1f%% per share (dividend_history.ttm_per_share %s / ttm.statements.eps_diluted %s): the aggregate and per-share lines disagree (a cash-flow window, minorities or a share-count change); cite both",
-		qualityPrefix, gnum(*out.PayoutPct), per, gnum(*h.TTMPerShare), gnum(*eps))
+		qualityPrefix, gnum(*out.PayoutPct), per, gnum(roundN(*dps, 6)), gnum(*eps))
 }
 
 // brokerDeclaredCurrency is the dividend currency broker.yaml states for this instrument: its newest

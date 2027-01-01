@@ -165,6 +165,14 @@ func (e *env) impliedName(ticker, kind string, fx fxTable, hurdle, terminal *flo
 		out.Inputs, out.History = nil, nil
 		return out
 	}
+	if h := d.Dividends; h != nil {
+		file := h.Yield
+		// A file states a yield beside a ledger in another currency only when it did not come from that
+		// ledger (pb ep fetch writes none), so it stands; one struck on a wrong currency does not.
+		if note := e.settleLedger(t, &d, fx); note == "" && d.Dividends.Yield == nil {
+			d.Dividends.Yield = file
+		}
+	}
 	var dv Derived
 	okD, _ := e.readYAML(&dv, "stocks", t, "derived.yaml")
 	if !okD {

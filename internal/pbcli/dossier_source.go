@@ -150,7 +150,8 @@ func (e *env) DividendLedger(kind, ticker string, years int) (dossier.Ledger, bo
 	return dossier.Dividends(in, years)
 }
 
-// vendorDossier is a stock's financial_data.yaml, nil for a fund or with no file.
+// vendorDossier is a stock's financial_data.yaml with its dividend ledger in its own currency
+// (settleLedger), nil for a fund or with no file.
 func (e *env) vendorDossier(kind, ticker string) *eulerpool.Dossier {
 	if kind == kindETF {
 		return nil
@@ -159,5 +160,6 @@ func (e *env) vendorDossier(kind, ticker string) *eulerpool.Dossier {
 	if ok, err := e.readYAML(&d, "stocks", ticker, "financial_data.yaml"); !ok || err != nil {
 		return nil
 	}
+	e.settleLedger(ticker, &d, e.fxTable())
 	return &d
 }

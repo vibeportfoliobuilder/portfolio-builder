@@ -249,6 +249,7 @@ func (e *env) scenarioStart(ticker string) (ScenarioOut, error) {
 	if !okD && !okF {
 		return out, fmt.Errorf("%s: no data/stocks/%s/derived.yaml or financial_data.yaml (run pb ep fetch and pb derive)", ticker, ticker)
 	}
+	e.settleLedger(ticker, &f, e.fxTable())
 	ccy := cmp.Or(d.PriceCurrency, f.PriceCurrency)
 	switch {
 	case d.Price != nil && *d.Price > 0:

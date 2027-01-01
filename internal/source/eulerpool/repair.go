@@ -184,7 +184,7 @@ func dedupePayments(d *Dossier) []string {
 			p.ExDate, p.DPS, fy))
 	}
 	if h.TTMPerShare != nil && d.Price.Current != nil && *d.Price.Current > 0 {
-		h.Yield = round(f(*h.TTMPerShare / *d.Price.Current * 100), 2)
+		h.Yield = d.trailingYield()
 	}
 	restreak(h)
 	return notes
